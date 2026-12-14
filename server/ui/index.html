@@ -1,0 +1,2039 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>MINTER</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div id="app">
+      <!-- Unlock gate -->
+      <section id="view-unlock" class="view unlock-view">
+        <div class="unlock-card">
+          <div class="brand-mark large" aria-hidden="true">
+            <img src="logo.png" width="72" height="72" alt="" />
+          </div>
+          <h1>MINTER</h1>
+          <p class="sub">Operator console · burner wallets only</p>
+          <p class="creator-line">
+            <span class="muted small" data-i18n="creator.by">Created by</span>
+            <a class="creator-link" href="https://x.com/AndarkFomo" target="_blank" rel="noopener noreferrer">X @AndarkFomo</a>
+            <span class="muted">·</span>
+            <a class="creator-link" href="https://t.me/grassfoundationn" target="_blank" rel="noopener noreferrer">Telegram</a>
+          </p>
+          <div class="card warn">
+            <strong>⚠ Burner wallets only</strong>
+            <p>Never import wallets with long-term funds. Private keys stay on this PC in an encrypted vault.</p>
+            <label class="check">
+              <input type="checkbox" class="switch" id="burner-accept" />
+              I will only use burner wallets
+            </label>
+          </div>
+          <div class="form">
+            <label>Vault password
+              <input type="password" id="unlock-password" placeholder="Password" autocomplete="current-password" />
+            </label>
+            <button type="button" id="btn-unlock" class="primary">Unlock vault</button>
+            <p id="unlock-error" class="error"></p>
+          </div>
+        </div>
+      </section>
+
+      <!-- Main shell -->
+      <section id="view-main" class="view shell hidden">
+        <aside class="sidebar">
+          <div class="sidebar-brand">
+            <div class="brand-mark" aria-hidden="true">
+              <img src="logo.png" width="40" height="40" alt="" />
+            </div>
+            <div class="brand-text">
+              <span class="brand-name">MINTER</span>
+              <span class="brand-tag">console</span>
+            </div>
+          </div>
+          <nav class="sidebar-nav" id="sidebar-nav">
+            <div class="nav-group">
+              <div class="nav-group-label" data-i18n="nav.group.main">Main</div>
+              <button type="button" class="nav-item active" data-page="home">
+                <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1v-9.5z"/></svg></span>
+                <span data-i18n="nav.home">Home</span>
+              </button>
+            </div>
+            <div class="nav-group">
+              <div class="nav-group-label" data-i18n="nav.group.mint">Mint</div>
+              <button type="button" class="nav-item" data-page="tasks">
+                <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M7 3h10a2 2 0 0 1 2 2v14l-7-3-7 3V5a2 2 0 0 1 2-2zm0 2v11.2l5-2.1 5 2.1V5H7z"/></svg></span>
+                <span data-i18n="nav.tasks">OpenSea</span>
+              </button>
+              <button type="button" class="nav-item" data-page="scatter">
+                <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M12 2 3 7l9 5 9-5-9-5zm0 9L3 6v11l9 5 9-5V6l-9 5z"/></svg></span>
+                <span data-i18n="nav.scatter">Scatter</span>
+              </button>
+              <button type="button" class="nav-item" data-page="raw" id="nav-raw">
+                <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M4 4h7v7H4V4zm9 0h7v7h-7V4zM4 13h7v7H4v-7zm9 0h7v7h-7z"/></svg></span>
+                <span data-i18n="nav.raw">Raw Mint</span>
+                <span class="nav-live-dot" title="Live"></span>
+              </button>
+              <button type="button" class="nav-item" data-page="calendar">
+                <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M7 2v2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-2V2h-2v2H9V2H7zm12 8v10H5V10h14zM7 12v2h2v-2H7zm4 0v2h2v-2h-2zm4 0v2h2v-2h-2z"/></svg></span>
+                <span data-i18n="nav.calendar">Calendar</span>
+              </button>
+            </div>
+            <div class="nav-group">
+              <div class="nav-group-label" data-i18n="nav.group.wallets">Wallets</div>
+              <button type="button" class="nav-item" data-page="wallets">
+                <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M3 7a3 3 0 0 1 3-3h12a2 2 0 0 1 2 2v1h-2V6H6a1 1 0 0 0 0 2h14a2 2 0 0 1 2 2v8a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V7zm14 7a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z"/></svg></span>
+                <span data-i18n="nav.wallets">Wallets</span>
+              </button>
+              <button type="button" class="nav-item" data-page="disperse">
+                <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M12 2v4l3-3 1.4 1.4L12 8.8 7.6 4.4 9 3l3 3V2zm-8 9h4l-3 3 1.4 1.4L10 12.8 5.6 8.4 4.2 9.8 7 12.6H4v-1.6zm16 0v1.6h-3l2.8 2.8-1.4 1.4L14 12.8l4.4 4.4 1.4-1.4-3-3H20v-1.6zM12 15.2l4.4 4.4L15 21l-3-3-3 3-1.4-1.4L12 15.2z"/></svg></span>
+                <span data-i18n="nav.disperse">Disperse</span>
+              </button>
+              <button type="button" class="nav-item" data-page="nfts">
+                <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M4 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v14l-8-3.5L4 19V5zm2 0v11.2l6-2.6 6 2.6V5H6zm2 3h8v2H8V8z"/></svg></span>
+                <span data-i18n="nav.nfts">History</span>
+              </button>
+            </div>
+            <div class="nav-group">
+              <div class="nav-group-label" data-i18n="nav.group.tools">Tools</div>
+              <button type="button" class="nav-item" data-page="market">
+                <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M3 3h2v18H3V3zm16.5 4H20v6.5l-.5.5H15l-.4-.1-4.3-4.3-1.6 1.6-.7-3.6 3.6.7-1.6 1.6 3.9 3.9h4.1V7z"/></svg></span>
+                <span data-i18n="nav.market">Market</span>
+              </button>
+              <button type="button" class="nav-item" data-page="osbuy">
+                <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M7 4h10l1 2h3v2H3V6h3l1-2zm-2 6h14l-1.2 10.2A2 2 0 0 1 15.8 22H8.2a2 2 0 0 1-2-1.8L5 10zm4 2v8h2v-8H9zm4 0v8h2v-8h-2z"/></svg></span>
+                <span data-i18n="nav.osbuy">OS Buy</span>
+              </button>
+              <button type="button" class="nav-item" data-page="flip">
+                <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M7 7h13v2H7V7zm0 4h10v2H7v-2zm0 4h13v2H7v-2zM3 7h2v2H3V7zm0 4h2v2H3v-2zm0 4h2v2H3v-2z"/></svg></span>
+                <span data-i18n="nav.flip">Flip Offer</span>
+              </button>
+              <button type="button" class="nav-item" data-page="wl">
+                <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M9 3h6l1 2h4v2H4V5h4l1-2zm-3 6h12l-1.2 10.2A2 2 0 0 1 14.8 21H9.2a2 2 0 0 1-2-1.8L6 9zm4 2v7h2v-7H10zm4 0v7h2v-7h-2z"/></svg></span>
+                <span data-i18n="nav.wl">WL Check</span>
+              </button>
+              <button type="button" class="nav-item" data-page="sweep">
+                <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M12 3 4 9v2h16V9l-8-6zm-6 10h2v6H6v-6zm5 0h2v6h-2v-6zm5 0h2v6h-2v-6zM4 21h16v2H4v-2z"/></svg></span>
+                <span data-i18n="nav.sweep">Sweep</span>
+              </button>
+              <button type="button" class="nav-item" data-page="rpcs">
+                <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M12 2a5 5 0 0 1 5 5v1h1a3 3 0 0 1 0 6h-1v1a5 5 0 0 1-10 0v-1H6a3 3 0 0 1 0-6h1V7a5 5 0 0 1 5-5zm0 2a3 3 0 0 0-3 3v1h6V7a3 3 0 0 0-3-3zM6 10a1 1 0 0 0 0 2h12a1 1 0 0 0 0-2H6zm3 4v1a3 3 0 0 0 6 0v-1H9z"/></svg></span>
+                <span data-i18n="nav.rpcs">RPCs</span>
+              </button>
+              <button type="button" class="nav-item" data-page="proxies">
+                <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M7 7h10v2H7V7zm-2 4h14v2H5v-2zm3 4h8v2H8v-2zM4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z"/></svg></span>
+                <span data-i18n="nav.proxies">Proxies</span>
+              </button>
+            </div>
+          </nav>
+          <div class="sidebar-foot">
+            <button type="button" class="nav-item" data-page="settings">
+              <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M12 8a4 4 0 1 1 0 8 4 4 0 0 1 0-8zm0 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm8.1 1.5.9 1.6-1.6 2.7 1 2.2-1.5.9-2.2-1-2.7 1.6-1.6-.9V20h-2v-2.4l-1.6.9-2.7-1.6-1 2.2-1.5-.9 1-2.2L4 13.1l.9-1.6 2.7.2 1.4-2.5L7.5 7l1.5-.9 2.2 1 .9-2.7H14l.9 2.7 2.2-1L18.5 7l-1.5 2.2 1.4 2.5 2.7-.2z"/></svg></span>
+              <span data-i18n="nav.settings">Settings</span>
+            </button>
+            <div class="creator-block">
+              <div class="muted small" data-i18n="creator.by">Created by</div>
+              <a class="creator-link" href="https://x.com/AndarkFomo" target="_blank" rel="noopener noreferrer" title="X / Twitter">@AndarkFomo</a>
+              <a class="creator-link" href="https://t.me/grassfoundationn" target="_blank" rel="noopener noreferrer" title="Telegram">t.me/grassfoundationn</a>
+            </div>
+            <div id="app-version" class="app-version muted small">v—</div>
+          </div>
+        </aside>
+        <div id="toast-host" class="toast-host" aria-live="polite"></div>
+        <div id="confirm-badge" class="confirm-badge hidden">✓ First confirm</div>
+
+        <div class="main-col">
+          <header class="topbar">
+            <div class="topbar-left">
+              <h1 id="page-title">Home</h1>
+              <div id="status-bar" class="status-bar"></div>
+            </div>
+            <div class="topbar-right">
+              <div class="topbar-tools" aria-hidden="true">
+                <span class="tool-dot" title="Local only"></span>
+              </div>
+              <button type="button" id="lang-chip" class="chip" title="Language / Язык">EN</button>
+            </div>
+          </header>
+
+          <div class="content">
+            <!-- HOME -->
+            <div id="page-home" class="page">
+              <div id="home-status-strip" class="home-status-strip" aria-live="polite"></div>
+              <div id="hint" class="hint-card hidden"></div>
+              <div class="stat-grid hidden" id="home-stats"></div>
+
+              <h3 class="section-label" data-i18n="home.launch">Launch</h3>
+              <div class="home-launch-grid">
+                <button type="button" class="home-launch-card card-os" data-goto="tasks">
+                  <span class="hl-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M12 2a10 10 0 100 20 10 10 0 000-20zm0 2a8 8 0 110 16 8 8 0 010-16zm0 3a5 5 0 100 10 5 5 0 000-10zm0 3a2 2 0 110 4 2 2 0 010-4z"/></svg></span>
+                  <span class="hl-badge" data-i18n="home.badgeOs">OpenSea</span>
+                  <span class="hl-title" data-i18n="home.openTasks">OpenSea Mint</span>
+                  <span class="hl-desc" data-i18n="home.osDesc">Tasks: phase, wallets, Start — OpenSea drops</span>
+                  <span class="hl-cta" data-i18n="home.goTasks">Open OpenSea →</span>
+                </button>
+                <button type="button" class="home-launch-card card-os" data-goto="scatter">
+                  <span class="hl-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M12 2 3 7l9 5 9-5-9-5zm0 9L3 6v11l9 5 9-5V6l-9 5z"/></svg></span>
+                  <span class="hl-badge" data-i18n="home.badgeScatter">Scatter</span>
+                  <span class="hl-title" data-i18n="home.openScatter">Scatter Mint</span>
+                  <span class="hl-desc" data-i18n="home.scatterDesc">Slug → public list → wallets → Start</span>
+                  <span class="hl-cta" data-i18n="home.goScatter">Open Scatter →</span>
+                </button>
+                <button type="button" class="home-launch-card card-raw" data-goto="raw">
+                  <span class="hl-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M13 2 4 14h6l-1 8 9-12h-6l1-8z"/></svg></span>
+                  <span class="hl-badge" data-i18n="home.badgeRaw">Contract</span>
+                  <span class="hl-title" data-i18n="home.openRaw">Raw / MintBay</span>
+                  <span class="hl-desc" data-i18n="home.rawDesc">Contract mint — pre-sign race, clock fire, parallel blast</span>
+                  <span class="hl-cta" data-i18n="home.goRaw">Open Raw Mint →</span>
+                </button>
+              </div>
+
+              <div class="panel last-run-panel">
+                <h3 class="panel-title">
+                  <span class="panel-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M12 2a10 10 0 100 20 10 10 0 000-20zm1 5h-2v6l5 3 1-1.7-4-2.3V7z"/></svg></span>
+                  <span data-i18n="home.lastMint">Last mint run</span>
+                </h3>
+                <div id="home-history" class="home-history"></div>
+                <pre id="home-last-mint" class="code" data-i18n="home.noMint">No mint run in this session yet.</pre>
+              </div>
+            </div>
+
+            <!-- TASKS (mint + advanced ops) -->
+            <div id="page-tasks" class="page hidden">
+              <div class="page-subhead">
+                <h2 class="page-subhead-title" data-i18n="tasks.mintTitle">OpenSea</h2>
+                <span class="badge accent-badge">OpenSea</span>
+                <label class="task-template-label">
+                  <span class="sr-only" data-i18n="tasks.templates">Templates</span>
+                  <select id="task-template" class="task-template-select">
+                    <option value="" data-i18n="tasks.templates">Templates…</option>
+                    <option value="standard" data-i18n="tasks.tpl.sniper">Standard</option>
+                    <option value="manualGas" data-i18n="tasks.tpl.manualGas">Manual gas</option>
+                    <option value="multi" data-i18n="tasks.tpl.multi">Multi qty ×3</option>
+                  </select>
+                </label>
+                <button type="button" id="btn-create-task" class="primary" data-i18n="tasks.create">Create task</button>
+                <label class="check task-dry-label" title="Run the whole flow (auth, wallets, proxies, tx building) but stop before signing/broadcasting">
+                  <input type="checkbox" class="switch" id="task-dry-run" />
+                  <span data-i18n="tasks.dryNext">Dry run (next start)</span>
+                </label>
+              </div>
+              <p class="muted" data-i18n="tasks.mintHint">Slug → phase → wallets → Start. Bot waits for open and mints fast (fixed gas).</p>
+              <div id="task-queue-bar" class="task-queue-bar hidden">
+                <span id="task-queue-label" class="muted"></span>
+                <button type="button" id="btn-clear-queue" class="danger-btn" data-i18n="tasks.clearQueue">Clear queue</button>
+              </div>
+              <div id="task-list" class="task-list">
+                <div class="empty-tasks muted" id="task-list-empty">No tasks yet — create one.</div>
+              </div>
+
+              <div class="group-card">
+                <div class="group-card-head">
+                  <div class="group-card-title">
+                    <span class="group-dot"></span>
+                    <span id="task-group-name">—</span>
+                  </div>
+                  <div class="group-stats">
+                    <div class="gstat">
+                      <span class="gstat-label">Total</span>
+                      <span class="gstat-value" id="task-stat-total">—</span>
+                    </div>
+                    <div class="gstat">
+                      <span class="gstat-label">Success</span>
+                      <span class="gstat-value success" id="task-stat-ok">0</span>
+                    </div>
+                    <div class="gstat">
+                      <span class="gstat-label">Failed</span>
+                      <span class="gstat-value fail" id="task-stat-fail">0</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="panel nest">
+                  <div class="panel-head">
+                    <h3 data-i18n="tasks.progress">Live progress</h3>
+                    <span id="mint-run-stats" class="stat-inline"></span>
+                  </div>
+                  <div id="mint-phase-banner" class="mint-phase-banner mint-phase-idle">
+                    <span class="mint-phase-emoji" id="mint-phase-emoji">⏸️</span>
+                    <span class="mint-phase-text" id="mint-phase-text" data-i18n="tasks.phaseIdle">Ready — Start a task</span>
+                  </div>
+                  <div class="mint-filters hidden" id="mint-filters">
+                    <span class="muted small" data-i18n="mint.filter.label">Show</span>
+                    <button type="button" class="chip mint-chip is-on" data-mint-filter="all" aria-pressed="true"><span data-i18n="mint.filter.all">All</span> <b class="chip-n" data-count="all">0</b></button>
+                    <button type="button" class="chip mint-chip" data-mint-filter="fail" aria-pressed="false"><span data-i18n="mint.filter.fail">Failed</span> <b class="chip-n" data-count="fail">0</b></button>
+                    <button type="button" class="chip mint-chip" data-mint-filter="ok" aria-pressed="false"><span data-i18n="mint.filter.ok">OK</span> <b class="chip-n" data-count="ok">0</b></button>
+                    <button type="button" class="chip mint-chip" data-mint-filter="sent" aria-pressed="false"><span data-i18n="mint.filter.sent">Sent</span> <b class="chip-n" data-count="sent">0</b></button>
+                    <button type="button" class="chip mint-chip" data-mint-filter="wait" aria-pressed="false"><span data-i18n="mint.filter.wait">In progress</span> <b class="chip-n" data-count="wait">0</b></button>
+                  </div>
+                  <div class="table-wrap vtable-wrap" id="mint-table-wrap">
+                    <table class="data-table mint-cols" id="mint-table">
+                      <thead>
+                        <tr>
+                          <th style="width:118px" data-i18n="col.wallet">Wallet</th>
+                          <th style="width:78px" data-i18n="col.status">Status</th>
+                          <th style="width:30%" data-i18n="col.detail">Detail</th>
+                          <th style="width:104px">Tx</th>
+                          <th data-i18n="col.error">Error</th>
+                        </tr>
+                      </thead>
+                      <tbody id="mint-tbody"></tbody>
+                    </table>
+                  </div>
+                  <div class="mint-log-head">
+                    <label class="check tight" title="Per-wallet lines. The log file always keeps them.">
+                      <input type="checkbox" id="mint-log-verbose" class="switch" />
+                      <span data-i18n="tasks.logVerbose">Detailed log</span>
+                    </label>
+                    <span id="mint-log-hidden" class="muted small"></span>
+                  </div>
+                  <div id="mint-log" class="code mint-log" role="log" aria-live="polite"></div>
+                  <p id="mint-summary" class="muted small"></p>
+                </div>
+              </div>
+
+              <details class="panel collapsible">
+                <summary data-i18n="adv.summary">Auth · Security</summary>
+                <div class="settings-section">
+                  <h3 data-i18n="adv.auth">Test Auth (SIWE)</h3>
+                  <label class="check"><input type="checkbox" id="auth-all" class="switch" /> <span data-i18n="adv.authAll">All wallets</span></label>
+                  <button id="btn-test-auth" class="primary">Run auth test</button>
+                  <pre id="auth-out" class="code"></pre>
+                </div>
+                <div class="settings-section">
+                  <h3 data-i18n="adv.security">Security</h3>
+                  <div class="row actions">
+                    <button id="btn-security">Security Status</button>
+                    <button id="btn-clear-auth">Clear auth cache</button>
+                  </div>
+                  <pre id="security-out" class="code"></pre>
+                </div>
+              </details>
+
+              <div class="bulk-bar" id="tasks-bulk">
+                <span class="bulk-count">
+                  <span class="bulk-pill" id="tasks-selected-label" data-i18n="tasks.ready">Ready</span>
+                </span>
+                <div class="bulk-actions">
+                  <button type="button" id="btn-warm-auth" data-i18n="tasks.warmAuth">Warm auth</button>
+                  <button type="button" class="danger-btn btn-stop" id="btn-mint-stop" disabled data-i18n="tasks.stop">Stop</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- SCATTER -->
+            <div id="page-scatter" class="page hidden">
+              <div class="page-subhead">
+                <h2 class="page-subhead-title" data-i18n="scatter.mintTitle">Scatter</h2>
+                <span class="badge accent-badge">scatter.art</span>
+                <button type="button" id="btn-create-scatter-task" class="primary" data-i18n="scatter.create">Create task</button>
+              </div>
+              <p class="muted" data-i18n="scatter.mintHint">Slug or scatter.art/c/… → public list → qty → wallets → Start. Public lists encode locally (no API at T0).</p>
+              <div id="scatter-task-list" class="task-list">
+                <div class="empty-tasks muted" id="scatter-task-list-empty">No Scatter tasks yet — create one.</div>
+              </div>
+
+              <div class="bulk-bar" id="scatter-bulk">
+                <span class="bulk-count">
+                  <span class="bulk-pill" data-i18n="tasks.ready">Ready</span>
+                </span>
+                <div class="bulk-actions">
+                  <button type="button" class="danger-btn btn-stop" id="btn-scatter-stop" disabled data-i18n="tasks.stop">Stop</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- OS BUY -->
+            <div id="page-flip" class="page hidden page-flip">
+              <div class="page-subhead">
+                <h2 class="page-subhead-title" data-i18n="flip.title">Flip Offer</h2>
+                <span class="badge accent-badge">per collection</span>
+              </div>
+              <p class="muted small" data-i18n="flip.hint">One collection at a time. Sell never mixes slugs. Approve Seaport once, then dump into the collection offer.</p>
+              <div class="flip-bar">
+                <div id="flip-wallet-pick">
+                  <label><span data-i18n="flip.wallet">Flip wallet</span>
+                    <span class="inline-field tight">
+                      <select id="flip-wallet"></select>
+                      <button type="button" id="btn-flip-pin" class="chip" title="Pin flip wallet">☆</button>
+                    </span>
+                  </label>
+                </div>
+                <div id="flip-wallet-card" class="os-buyer-card os-buyer-card-mini hidden">
+                  <span class="os-buyer-star">★</span>
+                  <span id="flip-wallet-addr" class="os-buyer-addr"></span>
+                  <button type="button" id="btn-flip-change" class="ghost-btn" data-i18n="osbuy.change">Change</button>
+                </div>
+                <label><span data-i18n="flip.chain">Network</span>
+                  <select id="flip-chain">
+                    <option value="robinhood" selected>Robinhood</option>
+                    <option value="ink">Ink</option>
+                    <option value="arc">Arc</option>
+                  </select>
+                </label>
+                <button type="button" id="btn-flip-refresh" class="primary" data-i18n="flip.refresh">Refresh NFTs</button>
+              </div>
+              <div id="flip-cols" class="flip-cols"></div>
+              <div id="flip-desk" class="flip-desk hidden">
+                <div class="flip-offer-card">
+                  <div id="flip-col-name" class="flip-col-name">—</div>
+                  <div id="flip-offer-line" class="muted">No collection selected</div>
+                  <div id="flip-appr" class="muted small"></div>
+                  <div class="flip-sell-row">
+                    <label>qty <input type="number" id="flip-qty" min="0" value="" placeholder="0" /></label>
+                    <button type="button" id="btn-flip-approve" class="chip" data-i18n="flip.approve">Approve once</button>
+                    <button type="button" id="btn-flip-sell" class="primary" disabled data-i18n="flip.sell">Sell</button>
+                  </div>
+                  <div id="flip-quote" class="flip-quote">—</div>
+                </div>
+                <div id="flip-nfts" class="flip-nfts"></div>
+              </div>
+              <p id="flip-log" class="muted small"></p>
+            </div>
+
+            <div id="page-market" class="page hidden page-market">
+              <!-- ===== MARKET: collection header + metrics ===== -->
+              <header class="ost-head">
+                <div class="ost-head-id">
+                  <button type="button" id="os-collections-tab" class="ost-collections-tab" title="Switch collection">COLLECTIONS</button>
+                  <img id="os-col-img" class="ost-col-img hidden" alt="" />
+                  <div class="ost-col-idph" aria-hidden="true"></div>
+                  <div class="ost-head-name">
+                    <div class="ost-title-row">
+                      <h2 id="os-col-name" class="ost-title">Market</h2>
+                      <span class="badge accent-badge ost-chain-badge" id="os-col-chain">—</span>
+                    </div>
+                    <div class="ost-sub-row">
+                      <button type="button" id="os-col-contract" class="ost-contract" title="Copy contract address">—</button>
+                      <span class="ost-icon-btns">
+                        <button type="button" id="btn-os-share" class="ost-icon-btn" title="Copy page link">⤴</button>
+                        <button type="button" id="btn-os-fav" class="ost-icon-btn" title="Watchlist (local)">☆</button>
+                        <button type="button" id="btn-os-os" class="ost-icon-btn" title="Open on OpenSea" disabled>↗</button>
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                <div id="os-metrics" class="ost-metrics" aria-live="off">
+                  <div class="ost-m"><span class="k">Floor</span><span class="v" id="os-m-floor">—</span></div>
+                  <div class="ost-m"><span class="k">1h</span><span class="v" id="os-m-1h">—</span></div>
+                  <div class="ost-m"><span class="k">24h</span><span class="v" id="os-m-24h">—</span></div>
+                  <div class="ost-m"><span class="k">24h volume</span><span class="v" id="os-m-vol">—</span></div>
+                  <div class="ost-m"><span class="k">Royalty</span><span class="v" id="os-m-royalty">—</span></div>
+                  <div class="ost-m"><span class="k">Supply</span><span class="v" id="os-m-supply">—</span></div>
+                  <div class="ost-m"><span class="k">Holders</span><span class="v accent" id="os-m-holders">—</span></div>
+                  <div class="ost-m"><span class="k">Listed</span><span class="v" id="os-m-listed">—</span></div>
+                </div>
+              </header>
+
+              <!-- ===== MARKET: chart workspace + live activity ===== -->
+              <div class="ost-body">
+                <section class="ost-main" aria-label="Market chart">
+                  <div class="ost-toolbar">
+                    <span class="ost-tf-group" id="os-tf-group" role="group" aria-label="Timeframe">
+                      <button type="button" class="ost-tf" data-tf="60">1m</button>
+                      <button type="button" class="ost-tf is-on" data-tf="300">5m</button>
+                      <button type="button" class="ost-tf" data-tf="900">15m</button>
+                      <button type="button" class="ost-tf" data-tf="3600">1h</button>
+                      <button type="button" class="ost-tf" data-tf="86400">1d</button>
+                    </span>
+                    <span class="ost-tf-group" role="group" aria-label="Currency">
+                      <button type="button" id="os-cur-eth" class="ost-tf is-on">ETH</button>
+                      <button type="button" id="os-cur-usd" class="ost-tf" title="USD conversion needs an ETH/USD quote">$</button>
+                    </span>
+                    <span class="ost-dd">
+                      <button type="button" id="btn-os-indicators" class="ost-tool-btn">Indicators ▾</button>
+                      <div id="os-indicators-menu" class="ost-menu hidden">
+                        <label><input type="checkbox" id="os-ind-listings" checked /> Listings</label>
+                        <label><input type="checkbox" id="os-ind-rsi" checked /> RSI (14)</label>
+                        <label><input type="checkbox" id="os-ind-vol" checked /> Volume</label>
+                        <label class="ost-menu-sep"><input type="checkbox" id="os-ind-sma" /> SMA</label>
+                        <label class="ost-menu-param">period <input type="number" id="os-ind-sma-p" min="2" max="500" value="20" /></label>
+                        <label><input type="checkbox" id="os-ind-ema" /> EMA</label>
+                        <label class="ost-menu-param">period <input type="number" id="os-ind-ema-p" min="2" max="500" value="20" /></label>
+                        <label><input type="checkbox" id="os-ind-bb" /> Bollinger Bands</label>
+                        <label class="ost-menu-param">period <input type="number" id="os-ind-bb-p" min="2" max="500" value="20" /> dev <input type="number" id="os-ind-bb-d" min="0.5" max="5" step="0.5" value="2" /></label>
+                        <label class="ost-menu-sep"><input type="checkbox" id="os-ind-offer" /> Best offer</label>
+                      </div>
+                    </span>
+                    <button type="button" id="btn-os-candles" class="ost-tool-btn" aria-pressed="false">Candles</button>
+                    <button type="button" id="os-tgl-floor" class="ost-tool-btn is-on" aria-pressed="true" title="Floor price history">Floor</button>
+                    <button type="button" id="os-tgl-mid" class="ost-tool-btn" aria-pressed="false" title="Derived market mid: clean sale medians, EMA-25">Mid</button>
+                    <button type="button" id="os-tgl-sales" class="ost-tool-btn is-on" aria-pressed="true" title="Individual sale executions">Sales</button>
+                    <span class="ost-dd">
+                      <button type="button" id="btn-os-mytrades" class="ost-tool-btn">My trades ▾</button>
+                      <div id="os-mytrades-menu" class="ost-menu hidden">
+                        <label><input type="radio" name="os-mytrades-mode" value="all" checked /> All events</label>
+                        <label><input type="radio" name="os-mytrades-mode" value="own" /> Own trades only</label>
+                      </div>
+                    </span>
+                    <span class="ost-toolbar-grow"></span>
+                    <span id="os-chart-status" class="ost-chart-status muted small" role="status" aria-live="polite"></span>
+                    <span id="os-sync-state" class="ost-sync-state" title="Local history sync state">CACHED</span>
+                    <button type="button" id="btn-os-live" class="ost-tool-btn ost-live-chip" data-i18n="osbuy.liveOff">Live off</button>
+                    <button type="button" id="btn-os-orders" class="ost-tool-btn is-on" aria-pressed="true" title="Cycle: Orders → Depth → Off — liquidity profile at the price scale">Orders</button>
+                    <button type="button" id="os-chart-reset" class="ost-tool-btn" title="Reset zoom (fit all data)">⤢</button>
+                  </div>
+                  <div class="ost-stage">
+                    <aside class="ost-tools" aria-label="Drawing tools">
+                      <button type="button" class="ost-dtool is-on" data-os-tool="cursor" title="Cursor">✛</button>
+                      <button type="button" class="ost-dtool" data-os-tool="trend" title="Trend line">╱</button>
+                      <button type="button" class="ost-dtool" data-os-tool="hline" title="Horizontal line">─</button>
+                      <button type="button" class="ost-dtool" data-os-tool="rect" title="Rectangle">▭</button>
+                      <button type="button" class="ost-dtool" data-os-tool="brush" title="Freehand (coming soon)" disabled>✎</button>
+                      <button type="button" class="ost-dtool" data-os-tool="ruler" title="Ruler (coming soon)" disabled>⇹</button>
+                      <button type="button" class="ost-dtool" data-os-tool="text" title="Text note">T</button>
+                      <button type="button" class="ost-dtool" data-os-tool="clear" title="Clear all drawings">🗑</button>
+                    </aside>
+                    <div class="ost-panes">
+                      <div class="ost-pane ost-pane-main" id="os-pane-main">
+                        <div id="os-chart-canvas" class="ost-chart-host" role="img" aria-label="Market chart: floor line with individual sale and listing events for the scanned collection"></div>
+                        <canvas id="os-market-scatter" class="ost-overlay" aria-hidden="true"></canvas>
+                        <canvas id="os-depth-overlay" class="ost-overlay" aria-hidden="true"></canvas>
+                        <div id="os-chart-legend" class="ost-legend hidden"></div>
+                      </div>
+                      <div class="ost-pane ost-pane-sub" id="os-pane-listings">
+                        <div class="ost-pane-h"><span>Listings ×</span><span class="ost-pane-badge" id="os-listings-val">—</span></div>
+                        <span class="ost-pane-note hidden" id="os-listings-note">Collecting history…</span>
+                        <div id="os-listings-chart" class="ost-sub-host"></div>
+                      </div>
+                      <div class="ost-pane ost-pane-sub" id="os-pane-rsi">
+                        <div class="ost-pane-h"><span>RSI (14)</span><span class="ost-pane-badge" id="os-rsi-val">—</span></div>
+                        <div id="os-rsi-chart" class="ost-sub-host"></div>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+
+                <button type="button" id="os-activity-restore" class="ost-act-restore hidden" title="Show the activity tape"><span>ACTIVITY</span></button>
+                <aside class="ost-activity" aria-label="Live activity">
+                  <div class="ost-act-h">
+                    <span class="ost-act-title">LIVE ACTIVITY <i class="ost-dot" id="os-act-live-dot" title="Live feed off">●</i></span>
+                    <span id="os-live-pill" class="ost-live-pill hidden">off</span>
+                    <span id="os-act-live" class="hidden"></span>
+                    <button type="button" id="btn-os-tape-collapse" class="ost-x" title="Hide activity — widen the chart">×</button>
+                  </div>
+                  <div class="ost-act-tabs" role="tablist">
+                    <button type="button" class="ost-act-tab is-on" data-os-act-tab="sales">Sales</button>
+                    <button type="button" class="ost-act-tab" data-os-act-tab="mints">Mints</button>
+                    <button type="button" class="ost-act-tab" data-os-act-tab="listings">Listings</button>
+                    <button type="button" class="ost-act-tab" data-os-act-tab="transfers">Transfers</button>
+                    <button type="button" class="ost-act-tab" data-os-act-tab="offers">Offers</button>
+                  </div>
+                  <div id="os-activity" class="ost-act-list"></div>
+                  <div id="os-diag" class="hidden">
+                    <div id="os-diag-body" class="ost-diag muted small">idle</div>
+                  </div>
+                </aside>
+              </div>
+            </div>
+
+            <!-- ====================================================== -->
+            <!-- OS BUY: execution terminal (book, offers, sniper)       -->
+            <!-- ====================================================== -->
+            <div id="page-osbuy" class="page hidden page-osbuy">
+              <header class="osb-head">
+                <div class="osb-head-row">
+                  <div class="osb-head-id">
+                    <button type="button" class="ost-collections-tab" data-os-collections title="Switch collection">COLLECTIONS</button>
+                    <img id="osb-col-img" class="osb-col-img hidden" alt="" />
+                    <div class="osb-col-idph" aria-hidden="true"></div>
+                    <div class="osb-head-name">
+                      <div class="ost-title-row">
+                        <h2 id="osb-col-name" class="osb-title">OS Buy</h2>
+                        <span class="badge accent-badge ost-chain-badge" id="osb-col-chain">—</span>
+                      </div>
+                      <div class="ost-sub-row">
+                        <button type="button" id="osb-col-contract" class="ost-contract" title="Copy contract address">—</button>
+                        <span class="ost-icon-btns">
+                          <button type="button" id="btn-os-to-market" class="ost-icon-btn" title="Open the Market terminal for this collection">📈</button>
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="osb-head-side">
+                    <span id="os-1click-badge" class="ost-1click hidden" title="Clicking the book buys instantly — no wallet popups">⚡ 1-Click</span>
+                    <span id="os-exec-line" class="ost-exec-line small"></span>
+                  </div>
+                </div>
+                <div class="osb-head-row osb-setup">
+                  <div id="os-col-meta" class="muted small" data-i18n="osbuy.boardEmpty">Paste a collection slug to open the book.</div>
+                  <div id="os-mkt" class="osx-mkt hidden"></div>
+                  <span class="osb-setup-grow"></span>
+                  <input type="text" id="os-snipe-slug" placeholder="ukiyo-rh or opensea.io/collection/…" autocomplete="off" spellcheck="false" />
+                  <button type="button" id="btn-os-scan" class="primary" data-i18n="osbuy.go">Go</button>
+                  <button type="button" id="btn-os-switch" class="ghost-btn osx-switch hidden">Change</button>
+                </div>
+              </header>
+
+              <div class="osb-body">
+                <!-- Traits sidebar -->
+                <aside class="osb-traits" id="osb-traits">
+                  <div id="os-trait-panel" class="os-rule-card">
+                    <div class="os-rule-card-h">
+                      <span id="os-editor-title">Filter listings</span>
+                      <button type="button" id="btn-os-editor-close" class="ghost-btn">×</button>
+                    </div>
+                    <div id="os-trait-bar" class="osx-tbar"></div>
+                    <div class="os-trait-sel-row hidden">
+                      <div id="os-trait-sel" class="os-trait-sel"></div>
+                      <button type="button" id="btn-os-traits-clear" class="ghost-btn os-trait-clear hidden" data-i18n="osbuy.traitsClear">Clear</button>
+                    </div>
+                    <input type="search" id="os-trait-q" autocomplete="off" spellcheck="false" data-i18n-placeholder="osbuy.traitsSearch" placeholder="Search traits…" />
+                    <div id="os-trait-cats" class="os-trait-cats"></div>
+                  </div>
+                </aside>
+
+                <!-- Book / offers column -->
+                <section class="osb-main">
+                  <div class="osx-tabs" role="tablist">
+                    <button type="button" class="osx-tab is-on" data-os-tab="listings" data-i18n="osbuy.listings">Listings</button>
+                    <button type="button" class="osx-tab" data-os-tab="col-offers" data-i18n="osbuy.tabColOffers">Collection offers</button>
+                    <button type="button" class="osx-tab" data-os-tab="trait-offers" data-i18n="osbuy.tabTraitOffers">Trait offers</button>
+                    <button type="button" class="osx-tab" data-os-tab="my-bids" data-i18n="osbuy.tabMyBids">My bids</button>
+                  </div>
+                  <div class="osx-toolbar">
+                    <div class="osx-toolbar-left">
+                      <button type="button" class="osx-sort" data-os-sort="new" data-i18n="osbuy.sortNew">Newest</button>
+                      <button type="button" class="osx-sort is-on" data-os-sort="price" data-i18n="osbuy.sortPrice">Price</button>
+                      <button type="button" class="osx-sort" data-os-sort="rank" data-i18n="osbuy.sortRank">Rank</button>
+                      <button type="button" class="osx-sort" data-os-sort="under" data-i18n="osbuy.sortUnder">Under floor</button>
+                      <button type="button" id="btn-os-refresh" class="osx-sort" title="Force a deep rescan, clear stuck SENDING/FAILED rows">⟳ Refresh</button>
+                      <button type="button" id="btn-os-traits" class="osx-sort" title="Show / hide the traits sidebar">Traits</button>
+                    </div>
+                  </div>
+                  <div id="os-filter-bar" class="osx-tbar"></div>
+                  <div id="os-rules-strip" class="osx-rules-strip">
+                    <div id="os-snipe-rules" class="osx-rules"></div>
+                    <button type="button" id="btn-os-rule-add" class="chip osx-rule-add">+ Add Rule</button>
+                  </div>
+                  <div id="os-stats" class="osx-stats">
+                    <span id="os-list-count"></span>
+                    <span id="os-floor-note" class="osx-floor-note"></span>
+                    <span id="os-feed-lag" class="osx-lag hidden"></span>
+                  </div>
+                  <p id="os-snipe-msg" class="muted small os-term-msg"></p>
+                  <section class="osx-book ost-book">
+                    <div class="osx-cols osb-cols" aria-hidden="true">
+                      <span>NFT</span>
+                      <span>Token</span>
+                      <span>Price</span>
+                      <span id="os-col-vs">vs floor</span>
+                      <span id="os-col-rar">Rank</span>
+                      <span>Listed</span>
+                      <span>Verdict</span>
+                      <span>Buy</span>
+                    </div>
+                    <div id="os-stream" class="os-stream osb-stream"></div>
+                    <div id="os-offers-pane" class="osx-offers hidden"></div>
+                  </section>
+                </section>
+
+                <!-- Sniper sidebar -->
+                <aside class="osb-sniper" id="osb-sniper">
+                  <div class="osb-sniper-h">
+                    <span>SNIPER</span>
+                    <span id="os-sniper-state" class="osb-sn-state is-off">OFF</span>
+                  </div>
+                  <div class="osb-sn-body">
+                    <div id="os-buyer-pick">
+                      <span class="osb-sn-label">Buyer</span>
+                      <span class="inline-field tight os-buyer-field">
+                        <select id="os-snipe-wallet">
+                          <option value="">— unlock vault —</option>
+                        </select>
+                        <button type="button" id="btn-os-pin" class="chip" data-i18n-title="osbuy.pinHint" title="Remember this wallet as the only buyer">☆</button>
+                      </span>
+                    </div>
+                    <div id="os-buyer-card" class="os-buyer-card hidden">
+                      <span class="os-buyer-star" aria-hidden="true">★</span>
+                      <span id="os-buyer-addr" class="os-buyer-addr"></span>
+                      <span id="os-buyer-bal" class="os-buyer-bal muted small"></span>
+                      <button type="button" id="btn-os-buyer-change" class="ghost-btn" data-i18n="osbuy.change">Change</button>
+                    </div>
+                    <div class="osb-sn-max" title="Fallback max: caps manual buys and rules without their own max price">
+                      <span class="k">MAX PRICE</span>
+                      <input type="text" id="os-snipe-max" inputmode="decimal" autocomplete="off" placeholder="—" title="Fallback max — manual buys + rules without a custom max" />
+                      <span class="osx-max-mode" role="group">
+                        <button type="button" class="osx-max-m is-on" data-os-max="eth">ETH</button>
+                        <button type="button" class="osx-max-m" data-os-max="pct">%Floor</button>
+                      </span>
+                    </div>
+                    <span id="os-sniper-badges" class="osx-badges">
+                      <span id="os-badge-buyer" class="osx-badge">✕ No Buyer</span>
+                      <span id="os-badge-rules" class="osx-badge">✕ 0 Rules</span>
+                      <span id="os-badge-max" class="osx-badge">✕ Set Max</span>
+                    </span>
+                    <button type="button" id="btn-os-sniper" class="osx-master-btn" aria-pressed="false">START SNIPER</button>
+                    <div class="osb-sn-status">
+                      <div id="os-sniper-status-line" class="small muted">Idle — pin a buyer, set rules and a max price.</div>
+                      <div id="os-sniper-last" class="small hidden"></div>
+                      <div id="os-sniper-err" class="small hidden"></div>
+                    </div>
+                    <div id="os-snipe-rules-readout" class="osb-sn-rules small muted"></div>
+                  </div>
+                </aside>
+              </div>
+
+              <div id="os-session" class="hidden"></div>
+              <div id="os-market-head" class="hidden"></div>
+              <table class="hidden"><tbody id="os-snipe-tbody"></tbody></table>
+            </div>
+
+            <!-- Shared across MARKET and OS BUY -->
+            <div id="os-collections-drawer" class="ost-drawer hidden">
+              <div class="ost-drawer-h">
+                <span>Collections</span>
+                <button type="button" class="ost-x" data-os-drawer-close="os-collections-drawer">×</button>
+              </div>
+              <div class="ost-drawer-body">
+                <p class="muted small">The terminal tracks one collection at a time. Switching replaces the book, sniper rules context and chart history.</p>
+                <div class="ost-collections-row">
+                  <input type="text" id="os-collections-slug" placeholder="ukiyo-rh or opensea.io/collection/…" autocomplete="off" spellcheck="false" />
+                  <button type="button" id="btn-os-collections-go" class="primary">Open</button>
+                </div>
+                <div id="os-collections-recent" class="ost-collections-recent"></div>
+              </div>
+            </div>
+
+            <!-- OS Buy: rule create/edit modal -->
+            <div id="os-rule-modal" class="osx-modal hidden">
+              <div class="osx-modal-card">
+                <div class="osx-modal-h">
+                  <span id="os-rule-modal-title">Add Rule</span>
+                  <button type="button" id="btn-os-rule-modal-x" class="ghost-btn">×</button>
+                </div>
+                <div class="osx-modal-grid">
+                  <label><span>Trait category</span>
+                    <select id="os-mr-cat"></select>
+                  </label>
+                  <label><span>Trait value</span>
+                    <select id="os-mr-val"></select>
+                  </label>
+                  <label class="osx-modal-rank">
+                    <span>Rank ≤</span>
+                    <span class="osx-modal-rank-ctl">
+                      <input type="checkbox" id="os-mr-rank-on" />
+                      <input type="number" id="os-mr-rank" min="1" placeholder="any" disabled />
+                    </span>
+                  </label>
+                  <label><span>Quantity limit</span>
+                    <input type="number" id="os-mr-qty" min="1" value="1" />
+                  </label>
+                  <label><span>Max price (ETH)</span>
+                    <input type="text" id="os-mr-max" inputmode="decimal" autocomplete="off" placeholder="Global fallback" />
+                  </label>
+                </div>
+                <p class="osx-modal-hint muted small">Trait defaults to All traits. Empty Max uses the global fallback. Rank off = any rank.</p>
+                <div class="osx-modal-foot">
+                  <span class="osx-modal-grow"></span>
+                  <button type="button" id="btn-os-mr-cancel" class="ghost-btn">Cancel</button>
+                  <button type="button" id="btn-os-mr-save" class="primary">Save Rule</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- OS Buy: buy-failure detail popover -->
+            <div id="os-err-pop" class="osx-err-pop hidden">
+              <div class="osx-err-pop-h">
+                <span>Buy failed</span>
+                <button type="button" id="btn-os-err-pop-x" class="ghost-btn">×</button>
+              </div>
+              <pre id="os-err-pop-body" class="osx-err-pop-body"></pre>
+            </div>
+
+            <!-- RAW MINT -->
+            <div id="page-raw" class="page hidden page-raw">
+              <div class="page-subhead">
+                <h2 class="page-subhead-title" data-i18n="raw.title">Raw Mint</h2>
+                <span class="badge accent-badge" data-i18n="raw.badge">Contract mint</span>
+              </div>
+              <p class="muted page-lead" data-i18n="raw.hintSimple">Pre-sign → fire at T0 → blast. No estimate on the hot path.</p>
+
+              <div class="raw-layout">
+                <!-- LEFT: setup -->
+                <div class="raw-col raw-col-setup">
+                  <div class="raw-card raw-card-mode">
+                    <div class="raw-mode-row" role="group" aria-label="Mode">
+                      <button type="button" class="raw-mode-chip active" data-preset="simpleMintUint" data-i18n="raw.modeSimple">Simple mint</button>
+                      <button type="button" class="raw-mode-chip" data-preset="custom" data-i18n="raw.modeCustom">Custom</button>
+                    </div>
+                    <p id="raw-mode-hint" class="raw-mode-hint muted small" data-i18n="raw.modeHintSimple">mint(uint256) · qty from field · fixed ETH</p>
+                    <input type="hidden" id="raw-preset" value="simpleMintUint" />
+                  </div>
+
+                  <div class="raw-card">
+                    <div class="raw-card-label" data-i18n="raw.secTarget">Target</div>
+                    <div class="raw-drop-row">
+                      <select id="raw-drop-select" aria-label="Drop preset">
+                        <option value="" data-i18n="raw.dropPick">— drop preset —</option>
+                      </select>
+                      <input type="text" id="raw-drop-name" placeholder="drop name" data-i18n-placeholder="raw.dropNamePh" autocomplete="off" spellcheck="false" />
+                      <button type="button" id="btn-raw-drop-save" class="raw-tpl-chip" data-i18n="raw.dropSave">Save</button>
+                      <button type="button" id="btn-raw-drop-del" class="raw-tpl-chip" data-i18n="raw.dropDel">Delete</button>
+                    </div>
+                    <div class="raw-grid">
+                      <label><span data-i18n="raw.chain">Network</span> <span class="req-star">*</span>
+                        <select id="raw-chain" required>
+                          <option value="" data-i18n="raw.chainPick">— select —</option>
+                          <option value="ethereum">Ethereum</option>
+                          <option value="base">Base</option>
+                          <option value="polygon">Polygon</option>
+                          <option value="arbitrum">Arbitrum</option>
+                          <option value="optimism">Optimism</option>
+                          <option value="bsc">BSC</option>
+                          <option value="avalanche">Avalanche</option>
+                          <option value="blast">Blast</option>
+                          <option value="zora">Zora</option>
+                          <option value="apechain">ApeChain</option>
+                          <option value="shape">Shape</option>
+                          <option value="monad">Monad</option>
+                          <option value="megaeth">MegaETH</option>
+                          <option value="robinhood" selected>Robinhood Chain</option>
+                          <option value="ink">Ink</option>
+                    <option value="arc">Arc</option>
+                        </select>
+                      </label>
+                      <label id="raw-qty-wrap"><span data-i18n="raw.qty">NFTs</span>
+                        <input type="number" id="raw-qty" value="1" min="1" max="100" />
+                      </label>
+                    </div>
+                    <label class="raw-field-full"><span data-i18n="raw.contract">Contract</span> <span class="req-star">*</span>
+                      <div class="raw-contract-row">
+                        <input type="text" id="raw-contract" value="" placeholder="0x…" autocomplete="off" spellcheck="false" />
+                        <button type="button" id="btn-raw-probe" class="ghost-btn" data-i18n="raw.probe">Probe</button>
+                      </div>
+                    </label>
+                    <div id="raw-templates" class="raw-templates" aria-label="Templates">
+                      <button type="button" class="raw-tpl-chip" id="raw-tpl-recent" data-i18n="raw.tplRecent">Last</button>
+                      <button type="button" class="raw-tpl-chip" id="raw-tpl-paste" data-i18n="raw.tplPaste">Paste 0x</button>
+                    </div>
+
+                    <!-- Custom only: function + params (not buried in Advanced) -->
+                    <div id="raw-custom-call" class="raw-custom-call hidden">
+                      <div class="raw-card-label raw-card-label-sub" data-i18n="raw.secCall">Call</div>
+                      <div class="row actions raw-discover-row">
+                        <button id="btn-raw-discover" type="button" data-i18n="raw.discover">Discover functions</button>
+                      </div>
+                      <label><span data-i18n="raw.function">Function</span> <span class="req-star">*</span>
+                        <select id="raw-fn-select"><option value="">— discover or type —</option></select>
+                        <input type="text" id="raw-fn" placeholder="mint(uint256)" autocomplete="off" />
+                      </label>
+                      <p id="raw-fn-hint" class="muted small"></p>
+                      <label><span data-i18n="raw.params">Params</span>
+                        <input type="text" id="raw-params" placeholder="comma-separated, e.g. 1" autocomplete="off" />
+                      </label>
+                      <div class="row raw-proofs-row" id="raw-proofs-row">
+                        <label class="file-lab"><span data-i18n="raw.proofs">Proofs JSON</span>
+                          <input type="file" id="raw-proofs-file" accept="application/json,.json" />
+                        </label>
+                        <span id="raw-proofs-status" class="muted small"></span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="raw-card">
+                    <div class="raw-card-label" data-i18n="raw.secTiming">Timing &amp; gas</div>
+                    <div class="raw-grid">
+                      <label><span data-i18n="raw.atUnix">Fire timestamp (unix sec)</span>
+                        <input type="text" id="raw-at-ts" inputmode="numeric" placeholder="e.g. 1720612800" autocomplete="off" spellcheck="false" />
+                        <span id="raw-at-preview" class="raw-at-preview muted small"></span>
+                      </label>
+                      <label><span data-i18n="raw.waitFor">Max wait</span>
+                        <select id="raw-timeout-min">
+                          <option value="5">5 min</option>
+                          <option value="30" selected>30 min</option>
+                          <option value="120">2 h</option>
+                          <option value="0">Until Stop</option>
+                        </select>
+                      </label>
+                    </div>
+                    <div class="raw-grid">
+                      <label><span data-i18n="raw.openCheck">Wait for flag before firing</span>
+                        <input type="text" id="raw-open-check" placeholder="saleOpen()" data-i18n-placeholder="raw.openCheckPh" autocomplete="off" spellcheck="false" />
+                      </label>
+                      <label><span data-i18n="raw.openPoll">Poll every (ms)</span>
+                        <input type="text" id="raw-open-poll-ms" value="50" placeholder="50" inputmode="numeric" autocomplete="off" />
+                      </label>
+                    </div>
+                    <p class="muted small" data-i18n="raw.openCheckHint">Boolean view polled at T0. Empty flag → fire on clock only. Interval 50–60000 ms (default 50).</p>
+                    <!-- keep for restore compat; not shown -->
+                    <input type="hidden" id="raw-at-local" value="" />
+                    <div class="raw-grid raw-grid-3">
+                      <label><span data-i18n="raw.prio">Priority (gwei)</span>
+                        <input type="text" id="raw-prio" placeholder="auto" inputmode="decimal" autocomplete="off" />
+                      </label>
+                      <label><span data-i18n="raw.maxFee">Max fee (gwei)</span>
+                        <input type="text" id="raw-max-fee" placeholder="auto" inputmode="decimal" autocomplete="off" />
+                      </label>
+                      <label><span data-i18n="raw.gasLimit">Gas limit</span> <span class="req-star">*</span>
+                        <input type="text" id="raw-gas-limit" value="650000" placeholder="650000" inputmode="numeric" autocomplete="off" />
+                      </label>
+                      <label><span data-i18n="raw.gasMult">Gas multiplier</span>
+                        <input type="text" id="raw-gas-mult" placeholder="auto" inputmode="decimal" autocomplete="off" />
+                      </label>
+                    </div>
+                    <p class="raw-race-note" data-i18n="raw.raceNote">T−5s pre-sign · T0 blast · no estimate</p>
+                  </div>
+
+                  <details class="raw-card raw-wallets-acc" id="raw-wallets-acc" open>
+                    <summary>
+                      <span data-i18n="raw.pickWallets">Wallets</span>
+                      <span id="raw-wallet-summary" class="raw-wallet-summary muted">0</span>
+                    </summary>
+                    <div class="wallet-pick-head">
+                      <label class="check tight"><input type="checkbox" id="raw-wallets-all" checked /> <span data-i18n="tasks.selectAll">Select all</span></label>
+                      <label class="check tight"><input type="checkbox" class="switch" id="raw-filter-balance" checked /> <span data-i18n="raw.filterBalance">Funded only</span></label>
+                      <label class="check tight"><input type="checkbox" class="switch" id="raw-fee-refresh-l2" /> <span data-i18n="raw.feeRefreshL2">Refresh fees at fire on L2 (slower)</span></label>
+                      <button type="button" id="btn-raw-balances" class="ghost-btn tight-btn" data-i18n="raw.checkBal">Balances</button>
+                    </div>
+                    <div id="raw-wallet-list" class="task-wallet-list muted">Unlock vault…</div>
+                  </details>
+
+                  <details class="raw-card raw-advanced" id="raw-advanced">
+                    <summary data-i18n="raw.advanced">Advanced</summary>
+                    <div class="raw-adv-body">
+                      <label class="hidden" id="raw-value-mode-wrap"><span data-i18n="raw.valueMode">Value mode</span>
+                        <select id="raw-value-mode">
+                          <option value="auto">Auto</option>
+                          <option value="fixed" selected>Fixed</option>
+                        </select>
+                      </label>
+                      <input type="hidden" id="raw-at" value="" />
+                      <input type="hidden" id="raw-timeout" value="1800" />
+                      <label class="check"><input type="checkbox" class="switch" id="raw-dry" /> <span data-i18n="raw.dry">Dry run (pre-sign only)</span></label>
+                      <label class="check"><input type="checkbox" class="switch" id="raw-flashbots" /> <span data-i18n="raw.flashbots">Flashbots</span> <span class="muted small">(send-now / ETH)</span></label>
+                      <div class="row actions">
+                        <button id="btn-raw-mint" type="button" data-i18n="raw.run">Send now (skip wait)</button>
+                      </div>
+                    </div>
+                  </details>
+
+                  <details class="raw-card" id="cdec-card">
+                    <summary>Custom contract: decode &amp; adapt</summary>
+                    <div class="raw-adv-body">
+                      <label>Chain of the source transaction
+                        <select id="cdec-chain">
+                          <option value="ethereum">Ethereum</option>
+                          <option value="base" selected>Base</option>
+                          <option value="polygon">Polygon</option>
+                          <option value="robinhood">Robinhood</option>
+                        </select>
+                      </label>
+                      <label>Source tx hash (successful call)
+                        <input type="text" id="cdec-tx" placeholder="0x…" autocomplete="off" />
+                      </label>
+                      <label>Value per wallet override (ETH, optional — never auto-raised)
+                        <input type="text" id="cdec-value" placeholder="keep source value" autocomplete="off" />
+                      </label>
+                      <div class="row actions">
+                        <button type="button" id="btn-cdec-preview">Preview</button>
+                        <button type="button" id="btn-cdec-dry">Adapt (dry)</button>
+                        <button type="button" id="btn-cdec-live">Adapt (LIVE)</button>
+                      </div>
+                      <div id="cdec-out" class="muted small" style="margin-top:8px"></div>
+                    </div>
+                  </details>
+
+                  <details class="raw-card" id="wtk-card">
+                    <summary>Wallet tools</summary>
+                    <div class="raw-adv-body">
+                      <label>Token kind
+                        <select id="wtk-kind">
+                          <option value="erc20" selected>ERC-20</option>
+                          <option value="erc721">ERC-721</option>
+                          <option value="erc1155">ERC-1155 (token id required)</option>
+                        </select>
+                      </label>
+                      <label>Token contract
+                        <input type="text" id="wtk-token" placeholder="0x…" autocomplete="off" />
+                      </label>
+                      <label>Token id (ERC-1155)
+                        <input type="text" id="wtk-token-id" placeholder="raw integer id" autocomplete="off" />
+                      </label>
+                      <div class="row actions">
+                        <button type="button" id="btn-wtk-check">Check balances</button>
+                        <button type="button" id="btn-wtk-selfsend-preview">Self-send preview</button>
+                        <button type="button" id="btn-wtk-selfsend-dry">Self-send (dry)</button>
+                      </div>
+                      <div id="wtk-out" class="muted small" style="margin-top:8px"></div>
+                    </div>
+                  </details>
+                </div>
+
+                <!-- RIGHT: run / status -->
+                <div class="raw-col raw-col-run">
+                  <div id="raw-probe-card" class="raw-probe-card">
+                    <div class="raw-probe-top">
+                      <span class="raw-probe-title" data-i18n="raw.probeTitle">Status</span>
+                      <span id="raw-status-pill" class="status-pill pill-idle">IDLE</span>
+                    </div>
+                    <div id="raw-status" class="raw-probe-body" data-i18n="raw.statusIdle">Ready — set network &amp; contract</div>
+                    <div id="raw-probe-meta" class="raw-probe-meta"></div>
+                  </div>
+
+                  <div id="raw-value-simple" class="raw-value-bar">
+                    <span class="raw-value-k" data-i18n="raw.payLabel">Pay</span>
+                    <span id="raw-value-label" class="raw-value-v hidden" data-i18n="raw.valueAutoLabel">—</span>
+                    <label id="raw-value-fixed-wrap" class="raw-value-fixed">
+                      <span id="raw-price-label" data-i18n="raw.pricePer">ETH / NFT</span>
+                      <input type="text" id="raw-value" value="0" inputmode="decimal" />
+                    </label>
+                  </div>
+
+                  <div class="raw-cta-bar">
+                    <button id="btn-raw-sniper" class="spend-btn cta-lg" type="button" data-i18n="raw.sniperRun">Sniper</button>
+                    <button id="btn-raw-stop" class="btn-stop" type="button" disabled data-i18n="raw.stop">Stop</button>
+                  </div>
+
+                  <div id="raw-results-wrap" class="raw-results-wrap hidden">
+                    <div class="raw-results-head">
+                      <span data-i18n="raw.results">Results</span>
+                      <span id="raw-results-summary" class="muted small"></span>
+                    </div>
+                    <div class="raw-results-scroll">
+                      <table class="raw-results-table" id="raw-results-table">
+                        <thead>
+                          <tr>
+                            <th data-i18n="raw.col.wallet">Wallet</th>
+                            <th data-i18n="raw.col.status">Status</th>
+                            <th data-i18n="raw.col.tx">Tx</th>
+                          </tr>
+                        </thead>
+                        <tbody id="raw-results-body"></tbody>
+                      </table>
+                    </div>
+                  </div>
+
+                  <details class="raw-card raw-log-acc" id="raw-log-acc">
+                    <summary data-i18n="raw.log">Log</summary>
+                    <pre id="raw-out" class="code"></pre>
+                  </details>
+                </div>
+              </div>
+            </div>
+
+            <!-- DISPERSE -->
+            <div id="page-disperse" class="page hidden">
+              <div class="panel">
+                <div class="panel-head">
+                  
+                  <span class="badge warn-badge" data-i18n="disperse.badge">1 → many</span>
+                </div>
+                <p class="muted" data-i18n="disperse.hint">Send a fixed native amount from one vault wallet to many others on the selected chain.</p>
+                <div class="flow-steps" id="flow-steps" role="list">
+                  <div class="flow-step is-done" role="listitem"><span class="fs-n">1</span><span class="fs-t" data-i18n="disperse.step1">From</span></div>
+                  <div class="flow-step" role="listitem"><span class="fs-n">2</span><span class="fs-t" data-i18n="disperse.step2">To</span></div>
+                  <div class="flow-step" role="listitem"><span class="fs-n">3</span><span class="fs-t" data-i18n="disperse.step3">Amount</span></div>
+                </div>
+                <div class="form-grid-2">
+                  <label><span data-i18n="disperse.chain">Network</span> <span class="req-star" title="required">*</span>
+                    <select id="disp-chain" required>
+                        <option value="" data-i18n="raw.chainPick">— select network —</option>
+                        <option value="ethereum">Ethereum</option>
+                        <option value="base">Base</option>
+                        <option value="polygon">Polygon</option>
+                        <option value="arbitrum">Arbitrum</option>
+                        <option value="optimism">Optimism</option>
+                        <option value="bsc">BSC</option>
+                        <option value="avalanche">Avalanche</option>
+                        <option value="blast">Blast</option>
+                        <option value="zora">Zora</option>
+                        <option value="apechain">ApeChain</option>
+                        <option value="shape">Shape</option>
+                        <option value="monad">Monad</option>
+                        <option value="megaeth">MegaETH</option>
+                        <option value="robinhood">Robinhood Chain</option>
+                          <option value="ink">Ink</option>
+                    <option value="arc">Arc</option>
+                    </select>
+                  </label>
+                  <label><span data-i18n="disperse.from">From wallet</span> <span class="req-star">*</span>
+                    <span class="inline-field tight">
+                      <select id="disp-from">
+                        <option value="" data-i18n="disperse.fromPick">— select source —</option>
+                      </select>
+                      <button type="button" id="btn-disp-pin" class="chip" data-i18n-title="disperse.pinHint" title="Remember this wallet as the funding source">☆</button>
+                    </span>
+                  </label>
+                </div>
+                <div class="pick-block">
+                  <div class="wallet-pick-head">
+                    <span><span data-i18n="disperse.to">To wallets</span> <span id="disp-to-count" class="pick-count"></span> <span id="disp-to-note" class="muted small"></span></span>
+                    <label class="check tight"><input type="checkbox" id="disp-to-all" checked /> <span data-i18n="tasks.selectAll">Select all</span></label>
+                  </div>
+                  <div id="disp-to-list" class="task-wallet-list muted">Unlock vault to load wallets…</div>
+                </div>
+                <div class="form-grid-2">
+                  <label><span data-i18n="disperse.amount">Amount ETH (each)</span> <span class="req-star">*</span>
+                    <input type="text" id="disp-amount" placeholder="0.001" autocomplete="off" inputmode="decimal" />
+                  </label>
+                  <div class="field-inline">
+                    <label class="check"><input type="checkbox" class="switch" id="disp-dry" checked /> <span data-i18n="disperse.dry">Dry run</span></label>
+                    <label class="check"><input type="checkbox" class="switch" id="disp-one-tx" /> <span data-i18n="disperse.oneTx">One transaction</span></label>
+                  </div>
+                </div>
+                <p id="disp-contract" class="muted small"></p>
+                <div id="disp-total" class="cost-card hidden">
+                  <div class="cost-row"><span class="cost-k" id="disp-total-line">—</span><span class="cost-v" id="disp-total-amt">—</span></div>
+                  <div class="cost-row"><span class="cost-k" data-i18n="disperse.gasEst">Gas (estimate)</span><span class="cost-v" id="disp-total-gas">—</span></div>
+                  <div class="cost-row is-sum"><span class="cost-k" data-i18n="disperse.totalOut">Total from wallet</span><span class="cost-v" id="disp-total-sum">—</span></div>
+                </div>
+                <p id="disp-summary" class="muted small"></p>
+                <div class="cta-row">
+                  <button id="btn-disperse" class="spend-btn" type="button" data-i18n="disperse.run">Disperse</button>
+                </div>
+                <pre id="disp-out" class="code"></pre>
+              </div>
+            </div>
+
+            <!-- SWEEP -->
+            <div id="page-sweep" class="page hidden">
+              <div class="panel">
+                <div class="panel-head">
+                  <h2 data-i18n="sweep.title">Sweep</h2>
+                  <span class="badge warn-badge" data-i18n="sweep.badge">many → 1</span>
+                </div>
+                <p class="muted" data-i18n="sweep.hint">Collect native ETH or ERC-721 from all vault wallets to one destination on the selected chain.</p>
+
+                <div class="seg-toggle" role="tablist" aria-label="Sweep mode">
+                  <button type="button" class="seg-btn is-active" id="sweep-tab-eth" role="tab" aria-selected="true" data-i18n="sweep.tabEth">ETH</button>
+                  <button type="button" class="seg-btn" id="sweep-tab-nft" role="tab" aria-selected="false" data-i18n="sweep.tabNft">NFT</button>
+                </div>
+
+                <div id="sweep-pane-eth" class="sweep-pane">
+                  <div class="form-grid-2">
+                    <label><span data-i18n="sweep.chain">Network</span> <span class="req-star">*</span>
+                      <select id="sweep-eth-chain" required>
+                        <option value="" data-i18n="raw.chainPick">— select network —</option>
+                        <option value="ethereum">Ethereum</option>
+                        <option value="base">Base</option>
+                        <option value="polygon">Polygon</option>
+                        <option value="arbitrum">Arbitrum</option>
+                        <option value="optimism">Optimism</option>
+                        <option value="bsc">BSC</option>
+                        <option value="avalanche">Avalanche</option>
+                        <option value="blast">Blast</option>
+                        <option value="zora">Zora</option>
+                        <option value="apechain">ApeChain</option>
+                        <option value="shape">Shape</option>
+                        <option value="monad">Monad</option>
+                        <option value="megaeth">MegaETH</option>
+                        <option value="robinhood">Robinhood Chain</option>
+                          <option value="ink">Ink</option>
+                    <option value="arc">Arc</option>
+                      </select>
+                    </label>
+                    <label><span data-i18n="sweep.destination">Destination</span> <span class="req-star">*</span>
+                      <input type="text" id="sweep-eth-to" placeholder="0x…" autocomplete="off" spellcheck="false" />
+                    </label>
+                  </div>
+                  <div id="sweep-eth-total" class="cost-card hidden">
+                    <div class="cost-row"><span class="cost-k" id="sweep-eth-src">—</span><span class="cost-v" id="sweep-eth-gross">—</span></div>
+                    <div class="cost-row"><span class="cost-k" data-i18n="sweep.gasReserve">Gas reserve</span><span class="cost-v" id="sweep-eth-gas">—</span></div>
+                    <div class="cost-row is-sum is-ok"><span class="cost-k" data-i18n="sweep.willArrive">Arrives at destination</span><span class="cost-v" id="sweep-eth-net">—</span></div>
+                  </div>
+                  <div class="cta-row">
+                    <button id="btn-sweep-eth" class="spend-btn" type="button" data-i18n="sweep.runEth">Sweep ETH</button>
+                    <label class="check"><input type="checkbox" class="switch" id="sweep-eth-dry" checked /> <span data-i18n="disperse.dry">Dry run</span></label>
+                    <button type="button" id="btn-sweep-stop" class="btn-stop" disabled data-i18n="wl.stop">Stop</button>
+                  </div>
+                  <div id="sweep-eth-results" class="hidden">
+                    <div class="results-head">
+                      <span class="sub-label" data-i18n="sweep.results">Results</span>
+                      <span id="sweep-eth-stats" class="stat-inline muted"></span>
+                    </div>
+                    <div class="table-wrap">
+                      <table class="data-table">
+                        <thead><tr>
+                          <th style="width:38%" data-i18n="col.wallet">Wallet</th>
+                          <th style="width:22%" data-i18n="sweep.amount">Amount</th>
+                          <th style="width:20%" data-i18n="col.status">Status</th>
+                          <th data-i18n="col.tx">Tx</th>
+                        </tr></thead>
+                        <tbody id="sweep-eth-tbody"></tbody>
+                      </table>
+                    </div>
+                  </div>
+                  <pre id="sweep-eth-out" class="code collapsible-log"></pre>
+                </div>
+
+                <div id="sweep-pane-nft" class="sweep-pane hidden">
+                  <div class="form-grid-2">
+                    <label><span data-i18n="sweep.chain">Network</span> <span class="req-star">*</span>
+                      <select id="sweep-nft-chain" required>
+                        <option value="" data-i18n="raw.chainPick">— select network —</option>
+                        <option value="ethereum">Ethereum</option>
+                        <option value="base">Base</option>
+                        <option value="polygon">Polygon</option>
+                        <option value="arbitrum">Arbitrum</option>
+                        <option value="optimism">Optimism</option>
+                        <option value="bsc">BSC</option>
+                        <option value="avalanche">Avalanche</option>
+                        <option value="blast">Blast</option>
+                        <option value="zora">Zora</option>
+                        <option value="apechain">ApeChain</option>
+                        <option value="shape">Shape</option>
+                        <option value="monad">Monad</option>
+                        <option value="megaeth">MegaETH</option>
+                        <option value="robinhood">Robinhood Chain</option>
+                          <option value="ink">Ink</option>
+                    <option value="arc">Arc</option>
+                      </select>
+                    </label>
+                    <label><span data-i18n="sweep.nftContract">NFT contract</span> <span class="req-star">*</span>
+                      <input type="text" id="sweep-nft-contract" placeholder="0x…" autocomplete="off" spellcheck="false" />
+                    </label>
+                  </div>
+                  <div class="form-grid-2">
+                    <label><span data-i18n="sweep.destination">Destination</span> <span class="req-star">*</span>
+                      <input type="text" id="sweep-nft-to" placeholder="0x…" autocomplete="off" spellcheck="false" />
+                    </label>
+                    <div class="field-inline">
+                      <label class="check"><input type="checkbox" class="switch" id="sweep-nft-dry" checked /> <span data-i18n="disperse.dry">Dry run</span></label>
+                    </div>
+                  </div>
+                  <div class="cta-row">
+                    <button id="btn-sweep-nft" class="spend-btn" type="button" data-i18n="sweep.runNft">Sweep NFTs</button>
+                  </div>
+                  <div id="sweep-nft-results" class="hidden">
+                    <div class="results-head">
+                      <span class="sub-label" data-i18n="sweep.results">Results</span>
+                      <span id="sweep-nft-stats" class="stat-inline muted"></span>
+                    </div>
+                    <div class="table-wrap">
+                      <table class="data-table">
+                        <thead><tr>
+                          <th style="width:38%" data-i18n="col.wallet">Wallet</th>
+                          <th style="width:22%" data-i18n="sweep.tokens">Token</th>
+                          <th style="width:20%" data-i18n="col.status">Status</th>
+                          <th data-i18n="col.tx">Tx</th>
+                        </tr></thead>
+                        <tbody id="sweep-nft-tbody"></tbody>
+                      </table>
+                    </div>
+                  </div>
+                  <pre id="sweep-nft-out" class="code collapsible-log"></pre>
+                </div>
+              </div>
+            </div>
+
+            <!-- WL CHECK -->
+            <div id="page-wl" class="page hidden wl-page">
+              <div class="panel wl-shell">
+                <header class="wl-head">
+                  <h2 data-i18n="page.wl">WL Check</h2>
+                  <span id="wl-head-meta" class="wl-head-meta"></span>
+                </header>
+
+                <section class="wl-setup">
+                  <div class="wl-field">
+                    <div class="wl-field-label" data-i18n="wl.collection">Collection</div>
+                    <div id="wl-col-input-wrap">
+                      <input type="text" id="wl-slug" autocomplete="off" spellcheck="false" data-i18n-placeholder="wl.slugPh" placeholder="slug or OpenSea URL" />
+                      <p id="wl-col-hint" class="wl-col-hint muted hidden"></p>
+                    </div>
+                    <div id="wl-col-chip" class="wl-col-chip hidden">
+                      <img id="wl-col-img" class="wl-col-img hidden" alt="" />
+                      <div class="wl-col-text">
+                        <div id="wl-col-name" class="wl-col-name"></div>
+                        <div id="wl-col-slug" class="wl-col-slug"></div>
+                      </div>
+                      <span id="wl-col-src" class="wl-col-src">OpenSea</span>
+                      <button type="button" id="btn-wl-col-edit" class="btn-ghost wl-col-edit" data-i18n="wl.change">Change</button>
+                    </div>
+                  </div>
+
+                  <div class="wl-field">
+                    <div class="wl-field-label" data-i18n="wl.pickWallets">Wallets</div>
+                    <div class="wl-wallets-row">
+                      <div class="wl-wallets-compact">
+                        <span id="wl-sel-count" class="wl-sel-count">0</span>
+                        <select id="wl-card-select" class="wl-card-select" aria-label="Wallet card"></select>
+                        <button type="button" id="btn-wl-manage" data-i18n="wl.manage">Manage</button>
+                      </div>
+                      <button type="button" id="btn-wl-check" class="primary wl-check-btn" data-i18n="wl.run">Check whitelist</button>
+                    </div>
+                    <p id="wl-msg" class="msg wl-setup-msg"></p>
+                  </div>
+                </section>
+
+                <section id="wl-exec" class="wl-exec hidden">
+                  <div class="wl-exec-head">
+                    <h3 id="wl-exec-title" class="wl-exec-title"></h3>
+                    <span id="wl-exec-meta" class="wl-exec-meta"></span>
+                  </div>
+                  <div class="wl-progress">
+                    <div class="wl-progress-row">
+                      <span id="wl-progress-frac" class="wl-progress-frac">0 / 0</span>
+                      <span id="wl-progress-pct" class="wl-progress-pct">0%</span>
+                    </div>
+                    <div class="wl-progress-track" aria-hidden="true">
+                      <div id="wl-progress-bar" class="wl-progress-bar"></div>
+                    </div>
+                  </div>
+                  <div class="wl-exec-stats">
+                    <div class="wl-stat is-ok"><span class="k" data-i18n="wl.stat.eligible">Eligible</span><span id="wl-stat-elig" class="v">0</span></div>
+                    <div class="wl-stat is-muted"><span class="k" data-i18n="wl.stat.notEligible">Not eligible</span><span id="wl-stat-no" class="v">0</span></div>
+                    <div class="wl-stat is-err"><span class="k" data-i18n="wl.stat.errors">Errors</span><span id="wl-stat-err" class="v">0</span></div>
+                    <div class="wl-stat"><span class="k" data-i18n="wl.stat.elapsed">Elapsed</span><span id="wl-stat-time" class="v">0s</span></div>
+                  </div>
+                  <div class="wl-exec-foot">
+                    <div id="wl-exec-rate" class="wl-exec-rate"></div>
+                    <div class="wl-exec-controls">
+                      <label class="wl-threads"><span data-i18n="wl.threads">Threads</span>
+                        <span class="threads-row">
+                          <input type="range" class="range" data-for="wl-threads" min="1" max="32" value="4" aria-label="Threads slider" />
+                          <input type="number" id="wl-threads" min="1" max="32" value="4" inputmode="numeric" />
+                        </span>
+                      </label>
+                      <button type="button" id="btn-wl-stop" class="btn-stop" data-i18n="wl.stop" disabled>Stop</button>
+                    </div>
+                  </div>
+                </section>
+
+                <section id="wl-phases" class="wl-phases hidden">
+                  <div class="wl-sec-head">
+                    <h3 data-i18n="wl.foundPhases">Found eligible phases</h3>
+                    <button type="button" id="btn-wl-create-all" class="primary hidden"></button>
+                  </div>
+                  <div id="wl-phase-list" class="wl-phase-list"></div>
+                  <div id="wl-other-phases" class="wl-other-phases hidden"></div>
+                </section>
+
+                <section id="wl-results" class="wl-results hidden">
+                  <div class="wl-sec-head">
+                    <h3 data-i18n="wl.walletResults">Wallet results</h3>
+                    <span id="wl-results-n" class="wl-results-n"></span>
+                  </div>
+                  <div class="wl-results-toolbar">
+                    <div class="wl-filter-chips" id="wl-filter-chips">
+                      <button type="button" class="chip is-active" data-wl-filter="all">All</button>
+                      <button type="button" class="chip" data-wl-filter="elig">Eligible</button>
+                      <button type="button" class="chip" data-wl-filter="no">Not eligible</button>
+                      <button type="button" class="chip" data-wl-filter="err">Errors</button>
+                    </div>
+                    <input type="search" id="wl-result-q" class="wl-result-q" autocomplete="off" spellcheck="false" data-i18n-placeholder="wl.searchPh" placeholder="Search…" />
+                  </div>
+                  <div class="table-wrap" id="wl-table-wrap">
+                    <table class="data-table" id="wl-table">
+                      <thead>
+                        <tr>
+                          <th data-i18n="col.wallet">Wallet</th>
+                          <th data-i18n="wl.col.phases">Eligible phases</th>
+                          <th data-i18n="wl.col.proxy">Proxy</th>
+                          <th data-i18n="col.status">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody id="wl-tbody">
+                        <tr><td colspan="4" class="muted" data-i18n="wl.empty">No check yet.</td></tr>
+                      </tbody>
+                    </table>
+                  </div>
+                  <details class="wl-raw">
+                    <summary data-i18n="wl.detail">Stage detail (raw)</summary>
+                    <pre id="wl-detail" class="code mint-log"></pre>
+                  </details>
+                </section>
+              </div>
+            </div>
+
+            <!-- CALENDAR -->
+            <div id="page-calendar" class="page hidden cal-page">
+              <div class="panel cal-shell">
+                <header class="cal-head">
+                  <h2 data-i18n="page.calendar">Calendar</h2>
+                  <div class="cal-head-actions">
+                    <span id="cal-status" class="muted small"></span>
+                    <button type="button" id="btn-cal-refresh" data-i18n="cal.refresh">Refresh feed</button>
+                    <button type="button" id="btn-cal-scan-all" class="primary" data-i18n="cal.scanAll">Scan WL</button>
+                    <button type="button" id="btn-cal-stop" class="btn-stop hidden" data-i18n="cal.stop">Stop</button>
+                  </div>
+                </header>
+
+                <div class="cal-toolbar">
+                  <div class="cal-filters" id="cal-filters">
+                    <button type="button" class="chip is-active" data-cal-filter="all" data-i18n="cal.filterAll">All</button>
+                    <button type="button" class="chip" data-cal-filter="wl" data-i18n="cal.filterWl">WL</button>
+                    <button type="button" class="chip" data-cal-filter="public" data-i18n="cal.filterPublic">Public</button>
+                    <button type="button" class="chip" data-cal-filter="live" data-i18n="cal.filterLive">Live</button>
+                  </div>
+                  <div class="cal-scan-controls">
+                    <select id="cal-card" class="cal-card-select" aria-label="Wallet card"></select>
+                     <label class="cal-threads"><span data-i18n="cal.threads">Threads</span>
+                       <span class="threads-row">
+                         <input type="range" class="range" data-for="cal-threads" min="1" max="32" value="8" aria-label="Threads slider" />
+                         <input type="number" id="cal-threads" min="1" max="32" value="8" inputmode="numeric" />
+                       </span>
+                     </label>
+                    <select id="cal-chain" class="cal-chain-select" aria-label="Chain">
+                      <option value="" data-i18n="cal.allChains">all chains</option>
+                    </select>
+                  </div>
+                </div>
+
+                <section id="cal-progress" class="cal-progress hidden">
+                  <div class="cal-progress-row">
+                    <span id="cal-progress-slug" class="cal-progress-slug"></span>
+                    <span id="cal-progress-frac" class="cal-progress-frac">0 / 0</span>
+                  </div>
+                  <div class="cal-progress-track" aria-hidden="true">
+                    <div id="cal-progress-bar" class="cal-progress-bar"></div>
+                  </div>
+                </section>
+
+                <p id="cal-msg" class="msg"></p>
+                <div id="cal-list" class="cal-list"></div>
+              </div>
+            </div>
+
+            <!-- WALLETS — card grid, then one card at a time -->
+            <div id="page-wallets" class="page hidden">
+
+              <!-- View 1: the cards -->
+              <div class="panel" id="wallet-cards-panel">
+                <div class="panel-head">
+                  <h2 data-i18n="nav.wallets">Wallets</h2>
+                  <span class="badge warn-badge" data-i18n="wallets.burners">Burners only</span>
+                </div>
+                <p class="muted burner" data-i18n="wallets.hint">Addresses shown — never private keys.</p>
+                <div class="cards-head">
+                  <span id="wallet-cards-summary" class="muted small"></span>
+                  <button type="button" id="btn-card-new" class="primary" data-i18n="cards.new">+ New card</button>
+                </div>
+                <div id="wallet-cards-grid" class="cards-grid"></div>
+                <p id="wallet-cards-msg" class="msg"></p>
+              </div>
+
+              <!-- View 2: inside one card -->
+              <div class="panel hidden" id="wallet-card-panel">
+                <div class="card-crumb">
+                  <button type="button" id="btn-card-back" class="crumb-back">← <span data-i18n="cards.back">All cards</span></button>
+                  <span class="crumb-sep">/</span>
+                  <span class="crumb-name" id="wallet-card-title">—</span>
+                  <span class="crumb-count muted small" id="wallet-card-count"></span>
+                  <span class="crumb-tag muted small" id="wallet-card-source"></span>
+                  <button type="button" id="btn-wallet-search-open" class="chip crumb-search" title="Ctrl+F" aria-label="Search wallets">⌕</button>
+                </div>
+
+                <div id="wallet-search-bar" class="search-bar hidden">
+                  <span class="search-ico" aria-hidden="true">⌕</span>
+                  <input type="text" id="wallet-search" placeholder="" data-i18n-placeholder="wallets.searchPh" aria-label="Search wallets" autocomplete="off" spellcheck="false" />
+                  <span id="wallet-search-count" class="search-count muted"></span>
+                  <button type="button" id="wallet-search-close" class="search-close" aria-label="Close search">Esc</button>
+                </div>
+
+                <div class="wallet-toolbar">
+                  <label class="check tight">
+                    <input type="checkbox" id="wallet-funded-only" class="switch" />
+                    <span data-i18n="wallets.fFunded">Funded</span>
+                    <span class="chip-n" id="wallet-funded-count">0</span>
+                  </label>
+                  <div class="wallet-toolbar-actions">
+                    <label class="inline-field tight">
+                      <span class="muted small" data-i18n="wallets.balChain">Network</span>
+                      <select id="wallet-balance-chain" title="Chain for balance check">
+                        <option value="ethereum">Ethereum</option>
+                        <option value="base">Base</option>
+                        <option value="polygon">Polygon</option>
+                        <option value="arbitrum">Arbitrum</option>
+                        <option value="optimism">Optimism</option>
+                        <option value="blast">Blast</option>
+                        <option value="zora">Zora</option>
+                        <option value="apechain">ApeChain</option>
+                        <option value="robinhood">Robinhood Chain</option>
+                          <option value="ink">Ink</option>
+                    <option value="arc">Arc</option>
+                        <option value="monad">Monad</option>
+                      </select>
+                    </label>
+                    <button type="button" id="btn-wallets-balances" data-i18n="wallets.checkBal">Check balances</button>
+                    <button type="button" id="btn-wallets-to-task" data-i18n="wallets.toTask">→ New task</button>
+                    <button type="button" id="btn-wallets-to-fund" data-i18n="wallets.toFund" data-i18n-title="wallets.toFundHint" title="Send native currency to these wallets — selected ones, or the whole card">→ Fund wallets</button>
+                  </div>
+                </div>
+
+                <div class="table-wrap vtable-wrap wallet-table-align" id="wallet-table-wrap">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th style="width:34px"><input type="checkbox" id="wallets-select-all" title="Select all" aria-label="Select all wallets" /></th>
+                        <th style="width:46px">#</th>
+                        <th data-i18n="col.address">Address</th>
+                        <th style="width:96px" data-i18n="wallets.col.group">Cards</th>
+                        <th style="width:260px" data-i18n="wallets.col.proxy">Proxy</th>
+                        <th style="width:110px" data-i18n="wallets.col.balance">Balance</th>
+                      </tr>
+                    </thead>
+                    <tbody id="wallet-tbody"></tbody>
+                  </table>
+                </div>
+
+                <div id="wallet-bulk-bar" class="bulk-bar hidden">
+                  <span class="bulk-count"><span id="wallet-selected-count">0</span> <span data-i18n="wallets.selected">Selected</span></span>
+                  <span class="bulk-hidden hidden" id="wallet-selected-hidden"></span>
+                  <div class="bulk-actions">
+                    <button type="button" id="btn-wallets-copy" data-i18n="wallets.copy">Copy addresses</button>
+                    <div class="bulk-to-card">
+                      <input type="text" id="wallet-to-card" list="wallet-card-datalist" spellcheck="false" autocomplete="off" placeholder="card name" data-i18n-placeholder="cards.namePh" />
+                      <datalist id="wallet-card-datalist"></datalist>
+                      <button type="button" id="btn-wallets-to-card" data-i18n="cards.addTo">→ Add to card</button>
+                    </div>
+                    <div class="bulk-proxy">
+                      <select id="wallet-proxy-bulk" data-i18n-title="wallets.proxyBulkHint" title="Spread the proxy list over the selected wallets, or pin one to all of them">
+                        <option value="rr" data-i18n="wallets.proxyRr">Spread proxies evenly</option>
+                        <option value="" data-i18n="wallets.proxyAuto">Clear (auto)</option>
+                      </select>
+                      <button type="button" id="btn-wallets-proxy" data-i18n="wallets.proxyApply">→ Assign</button>
+                    </div>
+                    <button type="button" class="hidden" id="btn-wallets-remove-from-card" data-i18n="cards.removeFrom">Remove from card</button>
+                    <button type="button" class="danger-btn" id="btn-wallets-remove-sel" data-i18n="wallets.deleteKeys">Delete keys</button>
+                  </div>
+                </div>
+
+                <div id="wallet-dropzone" class="wallet-dropzone">
+                  <p id="wallet-drop-hint" data-i18n="wallets.drop">Drop key files here (multi) or use Browse</p>
+                  <div class="row wallet-import-row">
+                    <textarea id="add-key" rows="1" aria-label="Private keys, one per line" spellcheck="false" style="-webkit-text-security:disc" placeholder="Private key(s) — one per line" data-i18n-placeholder="wallets.pkPh"></textarea>
+                    <button id="btn-add-key" class="primary" data-i18n="wallets.add">Add key</button>
+                  </div>
+                  <div class="row wallet-import-row">
+                    <button id="btn-pick-keys" type="button" data-i18n="wallets.browse">Browse…</button>
+                    <button id="btn-pick-keys-multi" type="button" data-i18n="wallets.browseMulti">Multi-file…</button>
+                    <button id="btn-import" data-i18n="wallets.import">Import path</button>
+                    <input type="text" id="import-path" placeholder="privkeys.txt path" aria-label="Path to private key file" />
+                  </div>
+                </div>
+                <p id="wallet-msg" class="msg"></p>
+              </div>
+            </div>
+
+            <!-- NFTS / RESULTS -->
+            <div id="page-nfts" class="page hidden">
+              <div class="panel">
+                <div class="panel-head">
+                  <span class="badge accent-badge" data-i18n="history.badge">All runs</span>
+                  <div class="head-actions">
+                    <button type="button" id="btn-open-results" data-i18n="nfts.openResults">Open results folder</button>
+                    <button type="button" id="btn-open-logs" data-i18n="nfts.openLogs">Open logs folder</button>
+                  </div>
+                </div>
+                <div id="run-history-cards" class="run-cards">
+                  <p class="muted" data-i18n="history.empty">No runs yet.</p>
+                </div>
+                <div class="table-wrap hidden" id="run-history-wrap">
+                  <table class="data-table">
+                    <tbody id="run-history-tbody"></tbody>
+                  </table>
+                </div>
+                <h3 data-i18n="history.lastRun">Last run wallets</h3>
+                <div class="table-wrap">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th>Address</th><th>Status</th><th>Tx</th><th>Gas</th><th>Error</th>
+                      </tr>
+                    </thead>
+                    <tbody id="nfts-tbody">
+                      <tr><td colspan="5" class="muted">No results yet — run a mint from Tasks.</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+                <pre id="nfts-export" class="code muted">Export paths appear after a mint with export enabled.</pre>
+              </div>
+            </div>
+
+            <!-- RPCS -->
+            <div id="page-rpcs" class="page hidden">
+              <div class="panel">
+                <div class="panel-head">
+                  <h2>RPCs</h2>
+                </div>
+                <p class="muted" data-i18n="rpc.hint">Ping nodes per network (Settings / Alchemy / public). Optional via first proxy.</p>
+                <div class="row actions rpc-actions">
+                  <label class="check tight"><input type="checkbox" id="rpc-via-proxy" class="switch" /> <span data-i18n="rpc.viaProxy">Via proxy</span></label>
+                  <button id="btn-probe-networks" class="primary" data-i18n="rpc.pingNets">Ping networks</button>
+                  <button id="btn-probe" data-i18n="rpc.probeUrls">Probe URL list</button>
+                  <button id="btn-latency" data-i18n="rpc.latency">Deep latency</button>
+                </div>
+                <div class="rpc-net-head">
+                  <span class="rpc-net-title" data-i18n="rpc.pingWhich">Networks</span>
+                  <span class="rpc-net-mini">
+                    <a id="rpc-sel-all" data-i18n="rpc.selectAll">Select all</a>
+                    <a id="rpc-sel-none" data-i18n="rpc.clear">Clear</a>
+                  </span>
+                </div>
+                <div class="rpc-chain-picker" id="rpc-chain-picker" aria-label="Networks to ping">
+                  <label class="rpc-net" style="--c:#627eea"><input type="checkbox" class="rpc-chain-cb" value="ethereum" checked /><span class="rpc-dot"></span><span class="rpc-nm">Ethereum</span><svg class="rpc-chk" viewBox="0 0 24 24"><path fill="currentColor" d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg></label>
+                  <label class="rpc-net" style="--c:#00c2ff"><input type="checkbox" class="rpc-chain-cb" value="arc" checked /><span class="rpc-dot"></span><span class="rpc-nm">Arc</span><svg class="rpc-chk" viewBox="0 0 24 24"><path fill="currentColor" d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg></label>
+                  <label class="rpc-net" style="--c:#0052ff"><input type="checkbox" class="rpc-chain-cb" value="base" checked /><span class="rpc-dot"></span><span class="rpc-nm">Base</span><svg class="rpc-chk" viewBox="0 0 24 24"><path fill="currentColor" d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg></label>
+                  <label class="rpc-net" style="--c:#8247e5"><input type="checkbox" class="rpc-chain-cb" value="polygon" checked /><span class="rpc-dot"></span><span class="rpc-nm">Polygon</span><svg class="rpc-chk" viewBox="0 0 24 24"><path fill="currentColor" d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg></label>
+                  <label class="rpc-net" style="--c:#28a0f0"><input type="checkbox" class="rpc-chain-cb" value="arbitrum" checked /><span class="rpc-dot"></span><span class="rpc-nm">Arbitrum</span><svg class="rpc-chk" viewBox="0 0 24 24"><path fill="currentColor" d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg></label>
+                  <label class="rpc-net" style="--c:#ff0420"><input type="checkbox" class="rpc-chain-cb" value="optimism" checked /><span class="rpc-dot"></span><span class="rpc-nm">Optimism</span><svg class="rpc-chk" viewBox="0 0 24 24"><path fill="currentColor" d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg></label>
+                  <label class="rpc-net" style="--c:#00c805"><input type="checkbox" class="rpc-chain-cb" value="robinhood" checked /><span class="rpc-dot"></span><span class="rpc-nm">Robinhood</span><svg class="rpc-chk" viewBox="0 0 24 24"><path fill="currentColor" d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg></label>
+                  <label class="rpc-net" style="--c:#7b7bff"><input type="checkbox" class="rpc-chain-cb" value="ink" checked /><span class="rpc-dot"></span><span class="rpc-nm">Ink</span><svg class="rpc-chk" viewBox="0 0 24 24"><path fill="currentColor" d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg></label>
+                  <label class="rpc-net" style="--c:#f5c84c"><input type="checkbox" class="rpc-chain-cb" value="blast" /><span class="rpc-dot"></span><span class="rpc-nm">Blast</span><svg class="rpc-chk" viewBox="0 0 24 24"><path fill="currentColor" d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg></label>
+                  <label class="rpc-net" style="--c:#9aa3b5"><input type="checkbox" class="rpc-chain-cb" value="zora" /><span class="rpc-dot"></span><span class="rpc-nm">Zora</span><svg class="rpc-chk" viewBox="0 0 24 24"><path fill="currentColor" d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg></label>
+                  <label class="rpc-net" style="--c:#0054fa"><input type="checkbox" class="rpc-chain-cb" value="apechain" /><span class="rpc-dot"></span><span class="rpc-nm">ApeChain</span><svg class="rpc-chk" viewBox="0 0 24 24"><path fill="currentColor" d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg></label>
+                  <label class="rpc-net" style="--c:#8b7bff"><input type="checkbox" class="rpc-chain-cb" value="monad" /><span class="rpc-dot"></span><span class="rpc-nm">Monad</span><svg class="rpc-chk" viewBox="0 0 24 24"><path fill="currentColor" d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg></label>
+                </div>
+                <div class="table-wrap" id="rpc-net-wrap">
+                  <table class="data-table" id="rpc-net-table">
+                    <thead>
+                      <tr>
+                        <th data-i18n="rpc.col.chain">Chain</th>
+                        <th data-i18n="rpc.col.ping">Ping</th>
+                        <th data-i18n="rpc.col.chainId">chainId</th>
+                        <th data-i18n="rpc.col.proxy">Path</th>
+                        <th data-i18n="rpc.col.url">URL</th>
+                        <th></th>
+                      </tr>
+                    </thead>
+                    <tbody id="rpc-net-tbody">
+                      <tr><td colspan="6" class="muted" data-i18n="rpc.empty">No probe yet — Ping networks.</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+                <h3 class="rpc-subhead" data-i18n="rpc.listTitle">Configured URL probe</h3>
+                <ul id="probe-list" class="rpc-url-list">
+                  <li class="rpc-url-empty" data-i18n="rpc.listHint">No custom URLs probed yet — click “Probe URL list”.</li>
+                </ul>
+                <pre id="latency-out" class="code rpc-latency-out"></pre>
+              </div>
+            </div>
+
+            <!-- PROXIES -->
+            <div id="page-proxies" class="page hidden">
+              <div class="panel">
+                <div class="panel-head">
+                  <h2>Proxies</h2>
+                  <span id="proxy-count-hint" class="muted small"></span>
+                </div>
+                <p class="muted">One proxy per line. Saved with Settings → config.json + proxies.txt.</p>
+                <label>Proxy list
+                  <textarea id="set-proxy" rows="12" spellcheck="false" style="-webkit-text-security:disc" placeholder="host:port:user:pass&#10;socks5://host:port&#10;http://user:pass@host:port"></textarea>
+                </label>
+                <label class="muted small" style="display:inline-flex;align-items:center;gap:6px;margin-top:6px;cursor:pointer">
+                  <input type="checkbox" id="proxy-reveal-tgl" class="switch"> Show proxy credentials
+                </label>
+                <div class="row actions">
+                  <button id="btn-pick-proxies" type="button">Import file…</button>
+                  <button id="btn-save-proxies" class="primary">Save proxies</button>
+                  <button id="btn-proxy-health">Probe health</button>
+                </div>
+                <p id="proxy-msg" class="msg"></p>
+                <pre id="proxy-health-out" class="code"></pre>
+              </div>
+            </div>
+
+            <!-- SETTINGS -->
+            <div id="page-settings" class="page hidden">
+              <div class="panel">
+                <div class="panel-head">
+                  
+                </div>
+                <p class="muted">Saved to <code>config.json</code>.</p>
+                <p id="settings-path" class="muted small"></p>
+
+                <details class="settings-acc" open>
+                  <summary data-i18n="settings.secGas">Gas &amp; mint</summary>
+                  <div class="settings-acc-body">
+                    <h4 class="settings-subhead">Fees</h4>
+                    <div class="settings-grid">
+                      <label>Gas limit <input type="number" id="set-gas" min="0" step="1000" /></label>
+                      <label>Priority fee (gwei) <input type="text" id="set-prio" placeholder="auto" /></label>
+                      <label>Base fee multiplier <input type="text" id="set-base-mult" /></label>
+                      <label>Gas multiplier <input type="text" id="set-gas-mult" /></label>
+                    </div>
+                    <h4 class="settings-subhead">Execution</h4>
+                    <div class="settings-grid">
+                      <label>Max retries <input type="number" id="set-retries" min="1" max="100" /></label>
+                    </div>
+                    <label class="check"><span>Use GraphQL for PUBLIC_SALE</span><input type="checkbox" id="set-gql" class="switch" /></label>
+                    <label class="check money-check"><span>Dry run mode (default) <span class="muted small">— OFF = live spending</span></span><input type="checkbox" class="switch" id="set-dry" /></label>
+                    <label class="check"><span>Export results JSON/CSV</span><input type="checkbox" class="switch" id="set-export" /></label>
+                    <label class="check"><span>Beep on first confirm (system sound)</span><input type="checkbox" class="switch" id="set-beep" /></label>
+                  </div>
+                </details>
+
+                <details class="settings-acc">
+                  <summary data-i18n="settings.secConnection">Connection</summary>
+                  <div class="settings-acc-body">
+                    <h4 class="settings-subhead">API keys</h4>
+                    <div class="settings-field-row">
+                      <label>Alchemy API key
+                        <input type="password" id="set-alchemy" placeholder="Leave blank to keep existing" autocomplete="off" />
+                      </label>
+                      <button type="button" id="btn-clear-alchemy" class="danger-btn">Clear Alchemy key</button>
+                    </div>
+                    <p id="alchemy-hint" class="muted small"></p>
+                    <div class="settings-field-row">
+                      <label>OpenSea API key
+                        <input type="password" id="set-opensea" placeholder="Leave blank to keep existing" autocomplete="off" />
+                      </label>
+                      <button type="button" id="btn-clear-opensea" class="danger-btn">Clear OpenSea key</button>
+                    </div>
+                    <p id="opensea-hint" class="muted small"></p>
+                    <p class="muted small">Empty RPC fields + Save clear them for real (config.json wins; stale .env lines are removed). A stored key is dropped only by its Clear button.</p>
+                    <h4 class="settings-subhead">RPC endpoints</h4>
+                    <label>Custom RPC URLs (comma-separated)
+                      <input type="text" id="set-rpc-urls" placeholder="https://…,https://…" />
+                    </label>
+                    <label>Ethereum RPC <input type="text" id="set-rpc-eth" placeholder="optional" /></label>
+                    <label>Base RPC <input type="text" id="set-rpc-base" placeholder="optional" /></label>
+                    <label>Polygon RPC <input type="text" id="set-rpc-polygon" placeholder="optional" /></label>
+
+                    <p class="muted small" data-i18n="settings.fbHint">Flashbots: Ethereum only. Statuses: sim OK → submitted → confirmed / not included. Auth = vault wallet #0.</p>
+                  </div>
+                </details>
+
+                <details class="settings-acc">
+                  <summary data-i18n="settings.secSafety">Safety</summary>
+                  <div class="settings-acc-body">
+                    <label class="check"><span>Quiet logs</span><input type="checkbox" class="switch" id="set-quiet" /></label>
+                    <label>Idle lock (minutes, 0=off)
+                      <input type="number" id="set-idle-lock" min="0" max="1440" value="30" />
+                    </label>
+                    <label>Raw mint fee refresh at fire
+                      <select id="set-fee-refresh">
+                        <option value="mainnetOnly">Mainnet only (default)</option>
+                        <option value="always">Always (incl. L2, adds latency)</option>
+                        <option value="never">Never</option>
+                      </select>
+                    </label>
+                  </div>
+                </details>
+
+                <details class="settings-acc">
+                  <summary data-i18n="settings.secTelegram">Telegram alerts</summary>
+                  <div class="settings-acc-body">
+                    <div class="settings-field-row">
+                      <label><span data-i18n="settings.tgToken">Bot token (BotFather)</span>
+                        <input type="password" id="set-tg-token" placeholder="Leave blank to keep existing" autocomplete="off" />
+                      </label>
+                      <button type="button" id="btn-clear-tg" class="danger-btn">Clear bot token</button>
+                    </div>
+                    <p id="tg-token-hint" class="muted small"></p>
+                    <label><span data-i18n="settings.tgChat">Chat id</span>
+                      <input type="text" id="set-tg-chat" placeholder="123456789" autocomplete="off" />
+                    </label>
+                    <p class="muted small" data-i18n="settings.tgHint">1) /BotFather → /newbot → copy token. 2) /start your bot, open getUpdates for the chat id (or @userinfobot). 3) Save, then Test.</p>
+                    <h4 class="settings-subhead" data-i18n="settings.alertEvents">Alert events</h4>
+                    <div class="settings-grid">
+                      <label class="check"><span>WL hit</span><input type="checkbox" class="switch" id="set-tg-wlhit" /></label>
+                      <label class="check"><span>Scan error</span><input type="checkbox" class="switch" id="set-tg-scanerr" /></label>
+                      <label class="check"><span>Mint soon (T−30m)</span><input type="checkbox" class="switch" id="set-tg-mintsoon" /></label>
+                      <label class="check"><span>Stage open</span><input type="checkbox" class="switch" id="set-tg-stageopen" /></label>
+                      <label class="check"><span>Vault locked</span><input type="checkbox" class="switch" id="set-tg-vaultlock" /></label>
+                    </div>
+                    <hr class="settings-sep" />
+                    <h4 class="settings-subhead" data-i18n="settings.automation">Automation</h4>
+                    <div class="settings-grid">
+                      <label class="check"><span data-i18n="settings.calEnabled">Calendar auto (feed 10min + scheduled WL scan)</span><input type="checkbox" class="switch" id="set-cal-enabled" /></label>
+                      <label><span data-i18n="settings.calInterval">WL scan every</span>
+                        <select id="set-cal-interval">
+                          <option value="3">3h</option>
+                          <option value="4">4h</option>
+                          <option value="5">5h</option>
+                          <option value="6">6h</option>
+                        </select>
+                      </label>
+                      <label class="check"><span data-i18n="settings.calPremint">Pre-mint scan at T−6h</span><input type="checkbox" class="switch" id="set-cal-premint" /></label>
+                    </div>
+                    <div class="row actions" style="margin-top:8px">
+                      <button type="button" id="btn-tg-test" data-i18n="settings.tgTest">Send test message</button>
+                    </div>
+                    <p id="tg-test-msg" class="msg"></p>
+                  </div>
+                </details>
+
+                <details class="settings-acc" id="ntf-acc">
+                  <summary>Notifications (per-tx)</summary>
+                  <div class="settings-acc-body">
+                    <label>Discord webhook URL (write-only)
+                      <input type="password" id="ntf-webhook" placeholder="https://discord.com/api/webhooks/…" autocomplete="off" />
+                    </label>
+                    <div id="ntf-status" class="muted small"></div>
+                    <label class="check"><span>Telegram per-tx events (opt-in)</span><input type="checkbox" class="switch" id="ntf-tg-tx" /></label>
+                    <div class="row actions" style="margin-top:8px">
+                      <button type="button" id="btn-ntf-save">Save webhook</button>
+                      <button type="button" id="btn-ntf-clear">Clear</button>
+                      <button type="button" id="btn-ntf-test">Send test</button>
+                    </div>
+                  </div>
+                </details>
+
+                <details class="settings-acc" id="osk-acc">
+                  <summary>OpenSea keys (encrypted)</summary>
+                  <div class="settings-acc-body">
+                    <h4 class="settings-subhead">API key</h4>
+                    <div id="osk-status" class="muted small">Unlock vault to see keys…</div>
+                    <label>Import developer key (write-only)
+                      <input type="password" id="osk-secret" placeholder="sk-…" autocomplete="off" />
+                    </label>
+                    <div class="row actions" style="margin-top:8px">
+                      <button type="button" id="btn-osk-import">Import</button>
+                    </div>
+                    <hr class="settings-sep" />
+                    <h4 class="settings-subhead">Issuer</h4>
+                    <label>Instant-issue endpoint (HTTPS; empty = disabled)
+                      <input type="text" id="osk-issuer-url" placeholder="https://api.opensea.io/api/v2/auth/keys" autocomplete="off" />
+                    </label>
+                    <div id="osk-issuer-state" class="muted small"></div>
+                    <div class="row actions" style="margin-top:8px">
+                      <button type="button" id="btn-osk-issuer-save">Save endpoint</button>
+                      <button type="button" id="btn-osk-issuer-clear">Disable</button>
+                      <button type="button" id="btn-osk-generate">Generate instant key</button>
+                    </div>
+                    <div id="osk-generate-state" class="muted small"></div>
+                    <p class="muted small">The key helps REST only (listings / offers / fulfillment / collection data). WL eligibility and mint calldata stay on SIWE/GraphQL. No export: the secret never leaves the vault.</p>
+                  </div>
+                </details>
+
+                <details class="settings-acc" id="exec-acc">
+                  <summary>Execution engine (beta rollback)</summary>
+                  <div class="settings-acc-body">
+                    <label>Engine
+                      <select id="exec-engine">
+                        <option value="legacy" selected>legacy — existing paths (default)</option>
+                        <option value="strategy">strategy — new engine (rollback-capable)</option>
+                      </select>
+                    </label>
+                    <p class="muted small" id="exec-note">Legacy keeps every command on the pre-engine paths. Strategy routes OpenSea standard / Raw mint / Raw sniper (custom) / wallet tools through the engine. Advanced strategies and Scatter stay legacy in this build.</p>
+                    <div id="exec-caps" class="muted small"></div>
+                    <div class="row actions" style="margin-top:8px">
+                      <button type="button" id="btn-exec-apply">Apply</button>
+                    </div>
+                  </div>
+                </details>
+
+                <details class="settings-acc">
+                  <summary data-i18n="settings.secFlashbots">Flashbots</summary>
+                  <div class="settings-acc-body">
+                    <label data-i18n-title="settings.fbRelay">Flashbots relay URL
+                      <input type="text" id="set-fb-relay" placeholder="https://relay.flashbots.net" />
+                    </label>
+                    <label>Flashbots max blocks
+                      <input type="number" id="set-fb-blocks" min="1" max="20" value="3" />
+                    </label>
+                    <label>Flashbots resubmit (ms)
+                      <input type="number" id="set-fb-resubmit" min="200" max="10000" step="100" value="1200" />
+                    </label>
+                  </div>
+                </details>
+              </div>
+
+              <div class="settings-savebar">
+                <button id="btn-save-settings" class="primary">Save settings</button>
+                <p id="settings-msg" class="msg"></p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- Create mint task modal -->
+    <div id="task-modal" class="modal-overlay hidden" role="dialog" aria-modal="true">
+      <div class="modal-card task-modal-card">
+        <h3 id="task-modal-title" data-i18n="tasks.create">Create task</h3>
+        <label><span data-i18n="tasks.taskName">Name</span>
+          <input type="text" id="task-name" placeholder="my-drop" autocomplete="off" />
+        </label>
+        <label><span id="task-slug-label" data-i18n="tasks.slug">Collection slug or OpenSea URL</span>
+          <input type="text" id="wizard-slug" placeholder="my-collection" autocomplete="off" />
+        </label>
+        <div class="row actions">
+          <button type="button" id="btn-load-phases" class="primary" data-i18n="tasks.loadPhases">Load phases</button>
+        </div>
+        <label><span id="task-phase-label" data-i18n="tasks.phase">Phase</span>
+          <select id="wizard-phase">
+            <option value="">— auto (recommended) —</option>
+          </select>
+        </label>
+        <p id="phase-hint" class="muted small"></p>
+        <div class="settings-grid">
+          <label><span data-i18n="tasks.qty">Quantity</span>
+            <input type="number" id="wizard-qty" min="1" max="50" value="1" />
+          </label>
+          <label><span data-i18n="tasks.chain">Network</span>
+            <select id="task-chain">
+              <option value="auto">Auto (from collection)</option>
+              <option value="ethereum">Ethereum</option>
+              <option value="base">Base</option>
+              <option value="polygon">Polygon</option>
+              <option value="arbitrum">Arbitrum</option>
+              <option value="optimism">Optimism</option>
+              <option value="bsc">BSC</option>
+              <option value="avalanche">Avalanche</option>
+              <option value="blast">Blast</option>
+              <option value="zora">Zora</option>
+              <option value="apechain">ApeChain</option>
+              <option value="shape">Shape</option>
+              <option value="monad">Monad</option>
+              <option value="megaeth">MegaETH</option>
+              <option value="robinhood">Robinhood Chain</option>
+                          <option value="ink">Ink</option>
+                    <option value="arc">Arc</option>
+            </select>
+          </label>
+          <label id="task-send-mode-wrap"><span data-i18n="tasks.sendMode">Send mode</span>
+            <select id="task-send-mode">
+              <option value="public" data-i18n="tasks.sendPublic">Public mempool</option>
+              <option value="flashbots" data-i18n="tasks.sendFlashbots">Flashbots bundle</option>
+            </select>
+          </label>
+          <p class="muted small" id="task-fb-hint" data-i18n="tasks.fbHint">Flashbots: multi-wallet private bundle — Ethereum mainnet only.</p>
+          <label><span data-i18n="tasks.gasMode">Gas</span>
+            <select id="task-gas-mode">
+              <option value="auto" data-i18n="tasks.gasAuto">Auto (estimate)</option>
+              <option value="manual" data-i18n="tasks.gasManual">Manual</option>
+            </select>
+          </label>
+          <label id="task-gas-limit-wrap" class="hidden"><span data-i18n="tasks.gasLimit">Gas limit</span>
+            <input type="number" id="task-gas-limit" min="21000" step="1000" value="250000" />
+          </label>
+          <label><span data-i18n="tasks.prio">Priority fee (gwei)</span>
+            <input type="text" id="task-prio" placeholder="auto / e.g. 1.5" autocomplete="off" />
+          </label>
+          <label><span data-i18n="tasks.atTime">At time (unix / ISO)</span>
+            <input type="text" id="task-at" placeholder="optional 1700000000 or 2024-01-01T12:00:00Z" autocomplete="off" />
+          </label>
+        </div>
+        <label class="check"><input type="checkbox" class="switch" id="task-per-wallet-qty" /> <span data-i18n="tasks.perWalletQty">Per-wallet quantity (default = qty above)</span></label>
+        <div id="task-qty-map-wrap" class="task-qty-map-wrap hidden">
+          <p class="muted small" data-i18n="tasks.perWalletQtyHint">Set qty per checked wallet after selecting wallets (default uses task qty).</p>
+          <div id="task-qty-map" class="task-qty-map"></div>
+        </div>
+        <p class="muted small" data-i18n="tasks.startHint">Start = live mint. Fixed gas, wait open, send → success after on-chain confirm.</p>
+        <div class="wallet-pick-head">
+          <span data-i18n="tasks.pickWallets">Wallets</span>
+          <span id="task-wl-badge" class="badge accent-badge hidden"></span>
+          <div class="task-group-filter" id="task-group-filter">
+            <button type="button" class="btn-group-filter" data-group-filter="all">All</button>
+            <!-- dynamic group buttons inserted by JS -->
+            <label class="check tight"><input type="checkbox" id="task-wallets-all" /> <span data-i18n="tasks.selectAll">Select all</span></label>
+          </div>
+        </div>
+        <div id="task-wallet-list" class="task-wallet-list muted">Unlock vault to load wallets…</div>
+        <label class="check"><input type="checkbox" class="switch" id="task-filter-balance" checked /> <span data-i18n="tasks.filterBalance">On Start: only funded wallets</span></label>
+        <label class="check"><input type="checkbox" class="switch" id="task-auto-forward" /> <span data-i18n="tasks.autoForward">After success, transfer NFTs immediately</span></label>
+        <label id="task-forward-to-wrap" class="hidden"><span data-i18n="tasks.forwardTo">Forward to (0x…)</span>
+          <input type="text" id="task-forward-to" placeholder="0x…" autocomplete="off" spellcheck="false" />
+        </label>
+        <input type="checkbox" id="task-skip-est" class="hidden" checked aria-hidden="true" />
+        <p id="wizard-msg" class="msg"></p>
+        <div class="row actions modal-actions">
+          <button type="button" id="task-modal-cancel" data-i18n="modal.cancel">Cancel</button>
+          <button type="button" id="task-modal-save" class="primary" data-i18n="tasks.save">Save task</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- First-run onboarding -->
+    <div id="onboard-overlay" class="modal-overlay hidden" role="dialog" aria-modal="true">
+      <div class="modal-card onboard-card">
+        <h3 id="onboard-title" style="color: var(--accent)">Welcome</h3>
+        <p id="onboard-body" class="muted"></p>
+        <ol id="onboard-steps" class="modal-list"></ol>
+        <div class="row actions modal-actions">
+          <button type="button" id="onboard-skip">Skip</button>
+          <button type="button" id="onboard-next" class="primary">Next</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- WL Check — wallet selection drawer -->
+    <div id="wl-manage-overlay" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="wl-manage-title">
+      <div class="modal-card wl-manage-card">
+        <div class="wl-manage-head">
+          <h3 id="wl-manage-title" data-i18n="wl.manageTitle">Select wallets</h3>
+          <button type="button" id="btn-wl-manage-done" class="primary" data-i18n="wl.manageDone">Done</button>
+        </div>
+        <div class="wallet-pick-head">
+          <span data-i18n="wl.pickWallets">Wallets to check</span>
+          <div class="task-group-filter" id="wl-group-filter">
+            <button type="button" class="btn-group-filter is-active" data-group-filter="all">All</button>
+            <label class="check tight"><input type="checkbox" id="wl-wallets-all" checked /> <span data-i18n="tasks.selectAll">Select all</span></label>
+          </div>
+        </div>
+        <div id="wl-wallet-list" class="task-wallet-list muted">Unlock vault to load wallets…</div>
+      </div>
+    </div>
+
+    <!-- Confirm modal (LIVE / CONFIRM / generic) -->
+    <!-- Mission Control — live mint / sniper run overlay -->
+    <div id="mission-control" role="dialog" aria-label="Mission control" class="mc-overlay hidden" aria-live="polite">
+      <div class="mc-panel">
+        <div class="mc-top">
+          <div class="mc-brand">
+            <span class="mc-dot"></span>
+            <span class="mc-title" id="mc-title">MISSION CONTROL</span>
+          </div>
+          <div class="mc-actions">
+            <button type="button" id="mc-minimize" class="ghost-btn mc-btn" title="Collapse" aria-label="Collapse mission control">▾</button>
+            <button type="button" id="mc-stop" class="danger-btn mc-btn" data-i18n="tasks.stop">Stop</button>
+            <button type="button" id="mc-close" class="ghost-btn mc-btn" title="Close" aria-label="Close mission control">✕</button>
+          </div>
+        </div>
+        <div class="mc-phase" id="mc-phase">
+          <span class="mc-phase-label" id="mc-phase-label">—</span>
+          <span class="mc-phase-detail muted" id="mc-phase-detail"></span>
+        </div>
+        <div class="mc-stats" id="mc-stats">
+          <div class="mc-stat"><span class="k">OK</span><span class="v ok" id="mc-ok">0</span></div>
+          <div class="mc-stat"><span class="k">FAIL</span><span class="v fail" id="mc-fail">0</span></div>
+          <div class="mc-stat"><span class="k">SENT</span><span class="v" id="mc-sent">0</span></div>
+          <div class="mc-stat"><span class="k">WAIT</span><span class="v" id="mc-wait">0</span></div>
+          <div class="mc-stat"><span class="k">TOTAL</span><span class="v" id="mc-total">0</span></div>
+        </div>
+        <div class="mc-table-wrap" id="mc-table-wrap">
+          <table class="data-table mc-table">
+            <thead>
+              <tr>
+                <th>Wallet</th>
+                <th>Status</th>
+                <th>Detail</th>
+                <th>Tx</th>
+              </tr>
+            </thead>
+            <tbody id="mc-tbody"></tbody>
+          </table>
+        </div>
+        <div id="mc-log" class="mc-log code"></div>
+      </div>
+    </div>
+
+    <div id="cmd-palette" class="cmd-overlay hidden" role="dialog" aria-modal="true" aria-label="Command palette">
+      <div class="cmd-card">
+        <input type="text" id="cmd-input" aria-label="Command search" class="cmd-input" autocomplete="off" spellcheck="false" data-i18n-placeholder="cmd.placeholder" placeholder="Jump to a page or action…" />
+        <ul id="cmd-list" class="cmd-list" role="listbox"></ul>
+        <div class="cmd-foot muted small"><span>↑↓</span> select · <span>↵</span> open · <span>Esc</span> close</div>
+      </div>
+    </div>
+
+    <div id="modal-overlay" class="modal-overlay hidden" role="dialog" aria-modal="true">
+      <div class="modal-card">
+        <h3 id="modal-title">Confirm</h3>
+        <p id="modal-body" class="muted"></p>
+        <ul id="modal-list" class="modal-list"></ul>
+        <label id="modal-confirm-wrap" class="hidden">
+          <span id="modal-confirm-lead">Type <strong id="modal-confirm-word">CONFIRM</strong></span>
+          <input type="text" id="modal-confirm-input" autocomplete="off" spellcheck="false" />
+        </label>
+        <p id="modal-error" class="error"></p>
+        <div class="row actions modal-actions">
+          <button type="button" id="modal-cancel">Cancel</button>
+          <button type="button" id="modal-ok" class="danger-btn">Continue</button>
+        </div>
+      </div>
+    </div>
+
+    <script src="unlock-gate.js"></script>
+    <script src="lightweight-charts.js"></script>
+    <script src="os-terminal-chart.js"></script>
+    <script type="module" src="app.js"></script>
+    <script type="module" src="motion.js"></script>
+    <script src="controls.js"></script>
+  </body>
+</html>

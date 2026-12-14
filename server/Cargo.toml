@@ -1,0 +1,47 @@
+[workspace]
+# `crates/minter-core` started life as a copy of MINTER's crate and is now this
+# project's own — see PORTED_FROM.md for where it came from and which money-path
+# invariants it must keep.
+resolver = "2"
+members = [".", "crates/minter-core"]
+
+[package]
+name = "minter-server"
+version = "0.4.4"
+edition = "2021"
+description = "Headless HTTP front-end for MINTER — the desktop UI served over an SSH tunnel"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[dependencies]
+# The money path: signing, broadcast, nonce, RBF, phase barrier, vault.
+minter-core = { path = "crates/minter-core" }
+
+axum = { version = "0.8", features = ["multipart", "macros"] }
+tower = "0.5"
+tower-http = { version = "0.6", features = ["set-header", "limit", "trace"] }
+tokio = { version = "1", features = ["full"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
+futures-util = "0.3"
+
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+parking_lot = "0.12"
+anyhow = "1"
+
+# Local market history (minter.db next to the binary). `bundled` keeps us
+# free of a system libsqlite3 — same philosophy as rustls over OpenSSL.
+rusqlite = { version = "0.37", features = ["bundled"] }
+
+# UI is embedded at compile time from the desktop crate — no copy, no drift.
+include_dir = "0.7"
+mime_guess = "2"
+# Precomputed gzip for embedded UI assets: the tunnel is the slow link.
+flate2 = "1"
+getrandom = "0.2"
+
+[profile.release]
+# The sniper races a phase barrier; keep the optimizer honest.
+opt-level = 3
+lto = "thin"
+codegen-units = 1

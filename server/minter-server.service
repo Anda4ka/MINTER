@@ -1,0 +1,74 @@
+[Unit]
+Description=MINTER headless operator console
+Documentation=file:///srv/minter/src/README.md
+After=network-online.target
+Wants=network-online.target
+# Tailscale Serve is a reverse proxy in tailscaled, not in this process.
+# The binary does not need tailscaled to start; Serve does need this socket.
+
+[Service]
+Type=simple
+User=minter
+Group=minter
+
+# Every data path in minter-core and the command layer is CWD-relative
+# (keys.vault, config.json, .env, proxies.txt, auth_cache.bin, wallet_meta.json,
+# tasks.json, runs_history.json, results/, logs/). This is deliberate — see
+# statefiles::runtime_dir — so the working directory IS the data directory.
+WorkingDirectory=/srv/minter
+ExecStart=/srv/minter/bin/minter-server
+
+# The one exception, spelled out: `minter.db` (MARKET history) defaults to the
+# directory of the *executable*, not the working directory, so without this it
+# would land in /srv/minter/bin/ next to the binary. Pin it to the data dir so
+# a binary swap (`apply_update` renames the exe) can never orphan the history.
+Environment=MINTER_DB_PATH=/srv/minter/minter.db
+
+# Anything the process creates is owner-only: config.json holds the Alchemy key
+# and proxy credentials in cleartext, and results/ names every wallet.
+UMask=0077
+
+# -> /run/minter, tmpfs, 0700, removed when the service stops. Uploaded key
+# lists are cleartext private keys; they must never touch persistent storage.
+RuntimeDirectory=minter
+RuntimeDirectoryMode=0700
+
+Environment=MINTER_BIND=127.0.0.1:7777
+Environment=MINTER_UPLOAD_DIR=/run/minter/uploads
+# Phone access is Tailscale Serve (see deploy/TAILSCALE.ru.md). Serve sends
+# Host as the MagicDNS name; list it here or the guard returns 421.
+# deploy/tailscale-serve.sh writes this file next to the operator data.
+EnvironmentFile=-/srv/minter/minter.env
+# Set only if you deliberately expose the port off loopback; the binary refuses
+# a non-loopback bind without it. Not required for Tailscale Serve.
+#Environment=MINTER_TOKEN=
+
+# There is NO vault password here, by design: unlock is interactive in the
+# browser and the keys live only in RAM. A restart always comes back locked.
+
+Restart=on-failure
+RestartSec=5
+# Not Restart=always: a clean exit is an operator decision, and restarting
+# cannot resume anything anyway — there is no stored password.
+
+# A core dump of this process contains decrypted signers.
+LimitCORE=0
+
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=/srv/minter
+ProtectHome=yes
+ProtectProc=invisible
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+# DynamicUser is NOT used: keys.vault needs a stable owner across restarts.
+
+[Install]
+WantedBy=multi-user.target

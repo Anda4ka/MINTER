@@ -1,0 +1,29 @@
+/target
+
+# Operator data — must never be committed. These live in the server's
+# WorkingDirectory at runtime, never in the repo.
+keys.vault
+opensea_keys.vault
+config.json
+.env
+minter.env
+proxies.txt
+proxy.txt
+auth_cache.bin
+wallet_meta.json
+tasks.json
+scatter_tasks.json
+runs_history.json
+proxy_latency.json
+disperse_contracts.json
+calendar_feed.json
+*.corrupt.*
+/results/
+/logs/
+/uploads/
+
+# Legacy local-only artifacts, kept ignored just in case
+licenses.json
+minter-license.env
+/handoff/
+/target-community/

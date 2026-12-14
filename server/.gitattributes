@@ -1,0 +1,9 @@
+# No line-ending conversion, in either direction.
+#
+# The deploy target is Linux and every shell script here is run there. A CRLF
+# rewrite on checkout would hand `#!/bin/bash` a trailing `\r` and fail as
+# `bad interpreter: /bin/bash^M`.
+#
+# Checking out on Windows therefore yields LF files. That is intended: nothing
+# here is edited by a CRLF-only tool.
+* -text

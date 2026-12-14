@@ -1,0 +1,20 @@
+{
+  "name": "drop-erc1155-local",
+  "kind": "erc1155",
+  "claimSignature": "claim(address,uint256,uint256,address,uint256,bytes32[],uint256,((address,uint256)[],bytes32))",
+  "claimSelectorHex": "0x663284cf",
+  "bytecodeSelectorsHex": [
+    "0x663284cf",
+    "0x2b20e7af",
+    "0xd939f6f3"
+  ],
+  "claimCondition": {
+    "priceWei": "5000000000000000",
+    "currencyZero": false,
+    "quantityLimitPerWallet": "5",
+    "merkleRootKind": "merkle",
+    "activeClaimConditionId": "3"
+  },
+  "allowlist": "merkle",
+  "_provenance": "deterministic local fixture (Phase 3B); selector set computed from the canonical thirdweb DropERC1155 claim shape; numbers are placeholders, not captured from a live drop"
+}

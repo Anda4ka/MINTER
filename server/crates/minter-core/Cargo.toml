@@ -1,0 +1,32 @@
+[package]
+name = "minter-core"
+version = "0.3.1"
+edition = "2024"
+description = "Shared mint/vault/RPC logic for MINTER"
+license = "MIT OR Apache-2.0"
+readme = "../../README.md"
+authors = ["Anda4ka"]
+keywords = ["nft", "mint", "opensea", "ethereum", "tauri"]
+categories = ["cryptography::cryptocurrencies"]
+
+[dependencies]
+alloy = { version = "1", features = ["signer-local", "providers", "rpc-client", "rpc-types", "network", "sol-types"] }
+alloy-primitives = "1"
+tokio = { version = "1", features = ["full"] }
+# `default-features = false` drops reqwest's default-tls, which pulled native-tls
+# and linked the binary against OpenSSL alongside the rustls we actually use.
+# `charset` is kept because it is a default we do rely on when decoding bodies;
+# `socks` is what lets proxies.txt carry socks5:// entries.
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "http2", "cookies", "socks", "charset"] }
+aes-gcm = "0.10"
+pbkdf2 = { version = "0.12", features = ["simple"] }
+sha2 = "0.10"
+zeroize = { version = "1", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+hex = "0.4"
+getrandom = "0.2"
+k256 = "0.13"
+chrono = "0.4"
+anyhow = "1"
+dotenvy = "0.15"
