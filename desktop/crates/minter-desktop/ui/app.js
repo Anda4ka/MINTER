@@ -1,20 +1,12 @@
 import { applyI18n, getLang, setLang, t } from "./i18n.js";
 
-const { invoke } = window.__TAURI__.core;
+import { invoke, listen } from "./tauri-api.js";
 
 const $ = (id) => document.getElementById(id);
 
 /** Open http(s) links in system browser (Tauri shell plugin). */
 async function openExternalUrl(url) {
-  try {
-    const { open } = window.__TAURI__.shell || {};
-    if (open) {
-      await open(url);
-      return;
-    }
-  } catch {
-    /* fall through */
-  }
+  if (!/^https?:\/\//i.test(url)) return;
   try {
     await invoke("plugin:shell|open", { path: url });
   } catch {
@@ -479,7 +471,6 @@ async function saveRunsHistoryToDisk() {
 
 async function setupMintSideListeners() {
   try {
-    const { listen } = window.__TAURI__.event;
     await listen("mint-first-confirm", (ev) => {
       flashConfirmBadge(ev.payload || { beep: false });
     });
@@ -1265,7 +1256,7 @@ $("btn-sweep-eth").addEventListener("click", async () => {
   $("sweep-eth-out").textContent = dry ? "Dry-run Sweep ETH…" : "LIVE Sweep ETH…";
   $("btn-sweep-eth").disabled = true;
   try {
-    const rows = await invoke("sweep_eth", { destination: to, dryRun: dry, confirm: "" });
+    const rows = await invoke("sweep_eth", { destination: to, dryRun: dry });
     $("sweep-eth-out").textContent = formatSweepRows(rows);
   } catch (e) {
     $("sweep-eth-out").textContent = String(e);
@@ -1289,7 +1280,6 @@ $("btn-sweep-nft").addEventListener("click", async () => {
       contract,
       destination: to,
       dryRun: dry,
-      confirm: "",
     });
     $("sweep-nft-out").textContent = formatSweepRows(rows);
   } catch (e) {
@@ -1688,7 +1678,6 @@ $("btn-raw-mint").addEventListener("click", async () => {
         params,
         valueEth: $("raw-value").value || "0",
         dryRun: dry,
-        confirm: "",
         walletAddresses: wallets,
       },
     });
@@ -3035,7 +3024,6 @@ let mintUnlisten = null;
 
 async function setupMintListener() {
   try {
-    const { listen } = window.__TAURI__.event;
     if (mintUnlisten) {
       mintUnlisten();
       mintUnlisten = null;

@@ -70,98 +70,49 @@ impl Vault {
         if !self.exists() {
             return Ok(vec![]);
         }
+        #[cfg(windows)]
+        crate::windows_secrets::restrict(&self.path)?;
         let blob = std::fs::read(&self.path).context("failed to read vault")?;
-        let plaintext = self.decrypt(&blob, password)?;
+        let plaintext = zeroize::Zeroizing::new(self.decrypt(&blob, password)?);
         let entries: Vec<VaultEntry> =
             serde_json::from_slice(&plaintext).context("failed to parse vault")?;
         Ok(entries)
     }
 
-    /// Write `data` to `self.path` via temp file + fsync + rename so a crash
-    /// mid-write cannot leave a truncated/corrupt vault.
-    ///
-    /// On POSIX, `rename` replaces the destination atomically on the same FS.
-    /// On Windows, rename cannot overwrite, so the previous file is moved aside
-    /// first and restored if the final rename fails.
-    fn atomic_write(&self, data: &[u8]) -> Result<()> {
-        let parent = self.path.parent().filter(|p| !p.as_os_str().is_empty());
-        if let Some(dir) = parent {
-            std::fs::create_dir_all(dir)
-                .with_context(|| format!("failed to create vault dir {}", dir.display()))?;
+    /// Same-directory rename replaces the previous file without a backup gap.
+    pub(crate) fn atomic_write(&self, data: &[u8]) -> Result<()> {
+        if let Some(dir) = self.path.parent().filter(|p| !p.as_os_str().is_empty()) {
+            std::fs::create_dir_all(dir)?;
         }
-
-        // Same directory as the vault so rename stays on one filesystem.
-        let mut tmp_path = self.path.as_os_str().to_owned();
-        tmp_path.push(".tmp");
-        let tmp_path = PathBuf::from(tmp_path);
-
-        {
-            let mut file = std::fs::File::create(&tmp_path).with_context(|| {
-                format!("failed to create vault temp {}", tmp_path.display())
-            })?;
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                file.set_permissions(std::fs::Permissions::from_mode(0o600))
-                    .context("failed to set vault temp permissions")?;
-            }
-            file.write_all(data)
-                .context("failed to write vault temp")?;
-            file.sync_all()
-                .context("failed to fsync vault temp")?;
-        }
-
+        let mut random = [0u8; 16];
+        getrandom::getrandom(&mut random).map_err(|e| anyhow::anyhow!("temporary name: {e}"))?;
+        let mut name = self.path.as_os_str().to_owned();
+        name.push(format!(".{}.tmp", hex::encode(random)));
+        let tmp = PathBuf::from(&name);
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
         #[cfg(unix)]
         {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(&tmp_path, std::fs::Permissions::from_mode(0o600));
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
         }
-
-        if !self.path.exists() {
-            std::fs::rename(&tmp_path, &self.path).with_context(|| {
-                format!(
-                    "failed to rename vault temp {} -> {}",
-                    tmp_path.display(),
-                    self.path.display()
-                )
-            })?;
-            return Ok(());
+        let mut file = options.open(&tmp)?;
+        let result = (move || -> Result<()> {
+            #[cfg(windows)]
+            crate::windows_secrets::restrict(&tmp)?;
+            file.write_all(data)?;
+            file.sync_all()?;
+            drop(file);
+            std::fs::rename(&tmp, &self.path).context("replace private file")
+        })();
+        if result.is_err() {
+            let _ = std::fs::remove_file(&PathBuf::from(name));
         }
-
-        // Destination exists: replace without truncating the live file in place.
-        let mut bak_path = self.path.as_os_str().to_owned();
-        bak_path.push(".bak");
-        let bak_path = PathBuf::from(bak_path);
-        let _ = std::fs::remove_file(&bak_path);
-
-        std::fs::rename(&self.path, &bak_path).with_context(|| {
-            format!(
-                "failed to move existing vault aside {} -> {}",
-                self.path.display(),
-                bak_path.display()
-            )
-        })?;
-
-        match std::fs::rename(&tmp_path, &self.path) {
-            Ok(()) => {
-                let _ = std::fs::remove_file(&bak_path);
-                Ok(())
-            }
-            Err(e) => {
-                // Best-effort restore of the previous vault.
-                let _ = std::fs::rename(&bak_path, &self.path);
-                let _ = std::fs::remove_file(&tmp_path);
-                Err(anyhow::anyhow!(
-                    "failed to install new vault {}: {}; previous vault restored if possible",
-                    self.path.display(),
-                    e
-                ))
-            }
-        }
+        result
     }
 
     fn write_entries(&self, entries: &[VaultEntry], password: &str) -> Result<()> {
-        let json = serde_json::to_vec(entries).context("failed to serialize entries")?;
+        let json = zeroize::Zeroizing::new(serde_json::to_vec(entries).context("failed to serialize entries")?);
         let encrypted = self.encrypt(&json, password);
         self.atomic_write(&encrypted)
             .context("failed to write vault atomically")?;

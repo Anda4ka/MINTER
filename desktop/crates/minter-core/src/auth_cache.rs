@@ -22,7 +22,7 @@ const TOKEN_TTL_SECS: i64 = 3000;
 pub struct AuthCache {
     tokens: HashMap<String, CachedToken>,
     path: std::path::PathBuf,
-    password: Option<String>,
+    password: Option<zeroize::Zeroizing<String>>,
 }
 
 impl AuthCache {
@@ -43,7 +43,7 @@ impl AuthCache {
         Self {
             tokens,
             path,
-            password: password.map(|s| s.to_string()),
+            password: password.map(|s| zeroize::Zeroizing::new(s.to_string())),
         }
     }
 
@@ -51,13 +51,14 @@ impl AuthCache {
         let key = format!("{}:{}", address.to_lowercase(), chain_id);
         let cached = self.tokens.get(&key)?;
         let now = chrono::Utc::now().timestamp();
-        if now >= cached.expires_at {
+        if now >= cached.expires_at || cached.access_token.trim().is_empty() {
             return None;
         }
         Some(&cached.access_token)
     }
 
     pub fn save(&mut self, address: &str, chain_id: u64, access_token: &str) {
+        if access_token.trim().is_empty() { return; }
         let key = format!("{}:{}", address.to_lowercase(), chain_id);
         let now = chrono::Utc::now().timestamp();
         self.tokens.insert(
@@ -70,9 +71,9 @@ impl AuthCache {
             },
         );
         if let Some(pw) = &self.password {
-            let json = serde_json::to_vec(&self.tokens).unwrap_or_default();
+            let json = zeroize::Zeroizing::new(serde_json::to_vec(&self.tokens).unwrap_or_default());
             let blob = Self::encrypt_tokens(&json, pw);
-            let _ = std::fs::write(&self.path, &blob);
+            let _ = crate::vault::Vault::new(&self.path).atomic_write(&blob);
         }
     }
 

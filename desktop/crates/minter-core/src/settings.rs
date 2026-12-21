@@ -6,7 +6,6 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use anyhow::Context;
 use serde::{Deserialize, Serialize};
 
 use crate::types::{
@@ -86,6 +85,10 @@ impl Settings {
             Self::default()
         };
 
+        #[cfg(windows)]
+        if let Some(blob) = s.alchemy_api_key.strip_prefix("dpapi:") {
+            s.alchemy_api_key = crate::windows_secrets::unprotect(blob).unwrap_or_default();
+        }
         if let Some(env_path) = env_path {
             if env_path.exists() {
                 let env = load_simple_env(env_path);
@@ -326,7 +329,17 @@ impl Settings {
                 std::fs::create_dir_all(parent)?;
             }
         }
-        let raw = serde_json::to_string_pretty(self)? + "\n";
+        #[cfg(windows)]
+        let stored = {
+            let mut copy = self.clone();
+            if !copy.alchemy_api_key.is_empty() {
+                copy.alchemy_api_key = crate::windows_secrets::protect(&copy.alchemy_api_key)?;
+            }
+            copy
+        };
+        #[cfg(not(windows))]
+        let stored = self;
+        let raw = serde_json::to_string_pretty(&stored)? + "\n";
         Self::atomic_write_bytes(config_path, raw.as_bytes())?;
         let _ = self.save_proxies_file(config_path);
         Ok(())
@@ -334,50 +347,7 @@ impl Settings {
 
     /// Atomic write used by config save (public for tests).
     pub fn atomic_write_bytes(path: &Path, data: &[u8]) -> anyhow::Result<()> {
-        use std::io::Write;
-        if let Some(parent) = path.parent() {
-            if !parent.as_os_str().is_empty() {
-                std::fs::create_dir_all(parent)?;
-            }
-        }
-        let mut tmp = path.as_os_str().to_owned();
-        tmp.push(".tmp");
-        let tmp_path = PathBuf::from(tmp);
-        {
-            let mut file = std::fs::File::create(&tmp_path)
-                .with_context(|| format!("create temp {}", tmp_path.display()))?;
-            file.write_all(data)
-                .context("write config temp")?;
-            file.sync_all().context("fsync config temp")?;
-        }
-        if path.exists() {
-            #[cfg(windows)]
-            {
-                let mut bak = path.as_os_str().to_owned();
-                bak.push(".bak");
-                let bak_path = PathBuf::from(bak);
-                let _ = std::fs::remove_file(&bak_path);
-                let _ = std::fs::rename(path, &bak_path);
-                match std::fs::rename(&tmp_path, path) {
-                    Ok(()) => {
-                        let _ = std::fs::remove_file(&bak_path);
-                    }
-                    Err(e) => {
-                        let _ = std::fs::rename(&bak_path, path);
-                        let _ = std::fs::remove_file(&tmp_path);
-                        return Err(e).context("rename config into place");
-                    }
-                }
-            }
-            #[cfg(not(windows))]
-            {
-                std::fs::rename(&tmp_path, path).context("rename config into place")?;
-            }
-        } else if let Err(_) = std::fs::rename(&tmp_path, path) {
-            std::fs::write(path, data).context("write config final")?;
-            let _ = std::fs::remove_file(&tmp_path);
-        }
-        Ok(())
+        crate::vault::Vault::new(path).atomic_write(data)
     }
 
     /// Optional mirror into `.env` so older helpers that re-read the file stay in sync.
@@ -397,7 +367,13 @@ impl Settings {
             String::new()
         };
         let mut lines: Vec<String> = existing.lines().map(String::from).collect();
+        // Do not re-export the config secret to the legacy CLI mirror.
+        lines.retain(|line| {
+            let name = line.trim().trim_start_matches("export ").trim();
+            !matches!(name.split('=').next().unwrap_or("").trim(), "ALCHEMY_API_KEY" | "ALCHEMYAPIKEY" | "alchemyapikey")
+        });
         for (key, value) in self.to_env_map() {
+            if key == "ALCHEMY_API_KEY" { continue; }
             if let Some(line) = lines.iter_mut().find(|l| {
                 let l = l.trim();
                 l.starts_with(&key) && l[key.len()..].starts_with('=')
@@ -408,7 +384,7 @@ impl Settings {
             }
         }
         let content = lines.join("\n") + "\n";
-        std::fs::write(env_path, content)?;
+        Self::atomic_write_bytes(env_path, content.as_bytes())?;
         Ok(())
     }
 
@@ -642,4 +618,26 @@ mod tests {
         assert!(!tmp.exists() || std::fs::read_to_string(&path).unwrap().contains("round_atomic_key"));
         let _ = std::fs::remove_dir_all(&dir);
     }
+}
+
+#[test]
+fn legacy_mirror_does_not_restore_a_cleared_api_key() {
+    let dir = std::env::temp_dir().join(format!("minter-clear-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join(".env");
+    std::fs::write(&path, "ALCHEMY_API_KEY=legacy_secret\nALCHEMYAPIKEY=other_secret\nKEEP=1\n").unwrap();
+    let mut settings = Settings::default();
+    settings.alchemy_api_key = "replacement_secret".into();
+    settings.save_to_env_file(&path).unwrap();
+    let mirror = std::fs::read_to_string(&path).unwrap();
+    assert!(!mirror.contains("_secret"));
+    assert!(mirror.contains("KEEP=1"));
+    let config = dir.join("config.json");
+    #[cfg(windows)]
+    assert!(!std::fs::read_to_string(&config).unwrap().contains("replacement_secret"));
+    assert_eq!(Settings::load(&config, Some(&path)).alchemy_api_key, "replacement_secret");
+    settings.alchemy_api_key.clear();
+    settings.save_to_env_file(&path).unwrap();
+    assert!(Settings::load(&config, Some(&path)).alchemy_api_key.is_empty());
+    std::fs::remove_dir_all(dir).unwrap();
 }

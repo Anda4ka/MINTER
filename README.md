@@ -45,3 +45,48 @@ server edition documents every money-path invariant it protects in
 ## License
 
 MIT OR Apache-2.0
+
+## OpenSea mint safety settings
+
+The Desktop and Server legacy OpenSea mint workers stop after a mined
+revert. A later launch is a new paid attempt. Simulation errors can be
+retried before signing. A generic execution revert stops at attempt three
+or earlier, including when previous attempts were network failures.
+
+Server tasks saved before this update default to simulation. Edit a task
+and explicitly enable **Skip simulation** to use fixed gas without an
+estimate. A successful estimate does not guarantee a successful mint.
+Desktop also has a global skip-preflight setting for fixed gas.
+
+Set positive decimal wei values in the application process environment
+before launch to change the execution gas ceilings.
+
+| Variable | Default wei | Scope |
+| --- | ---: | --- |
+| MINTER_WALLET_GAS_WEI | 20000000000000000 | One wallet in one run |
+| MINTER_RUN_GAS_WEI | 200000000000000000 | All wallets in one run |
+
+These defaults correspond to 0.02 and 0.2 native tokens on 18-decimal
+networks. Check the limits for the network and wallet count before launch.
+The worker reserves gas limit times maximum fee before signing. Replacing
+the same nonce reserves only the increase. Timeouts and rejected sends
+retain their reservations until the run ends, so an otherwise affordable
+mint may stop. The run log reports known reverted execution costs from
+receipts with effectiveGasPrice and gasUsed. Missing data is reported
+separately. Check receipts for final settlement.
+
+These ceilings exclude mint price, L1 data surcharges, forwarding, and
+other operations such as Scatter, Buy, raw mint, and sweeps. The separate
+Server strategy engine retains its own caps.
+
+### Windows Desktop migration
+
+Back up the vault securely before upgrading. Unlock it under its owning
+Windows account. The app restricts file permissions on vault access and
+uses user-scoped DPAPI for the Alchemy key when saving Settings. Re-save
+Settings once to migrate legacy plaintext configuration and remove the
+Alchemy key from the legacy .env mirror. Keep the original API key in a
+password manager. Another Windows profile may need to enter it again.
+Old copies, backups, and custom RPC URLs may still contain credentials.
+On non-Windows builds the config uses owner-only file permissions and
+does not use DPAPI. Rebuild Desktop from source to apply these changes.

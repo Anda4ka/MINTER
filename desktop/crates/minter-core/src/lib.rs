@@ -7,6 +7,7 @@ pub mod amount;
 pub mod api;
 pub mod auth_cache;
 pub mod export;
+mod budget;
 pub mod gas;
 pub mod mint;
 pub mod mint_ops;
@@ -70,3 +71,6 @@ pub use vault::Vault;
 pub const BURNER_WARNING: &str =
     "Use burner wallets only. Never import wallets with long-term funds.";
 pub const NO_TELEMETRY: &str = "No telemetry. Private keys stay on this machine.";
+
+#[cfg(windows)]
+mod windows_secrets;

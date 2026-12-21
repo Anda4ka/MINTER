@@ -949,6 +949,7 @@ pub async fn run_opensea_mint(
     // Settings / .env → gas + retries + sniper flags.
     let mut gas_params = GasParams::from_env(env);
     let max_attempts = max_retries_from_env(env);
+    let budget = Arc::new(crate::budget::GasBudget::new(env)?);
     let quiet = opts.quiet.unwrap_or_else(|| quiet_from_env(env));
     let skip_preflight_flag = opts
         .skip_preflight
@@ -962,16 +963,16 @@ pub async fn run_opensea_mint(
         .unwrap_or_default()
         .trim()
         .to_string();
-    if !priority_input.is_empty() {
-        match priority_input.parse::<f64>() {
-            Ok(pg) if pg > 0.0 => {
-                gas_params = gas_params.with_priority_gwei(pg);
-            }
-            _ => {
-                log_always(reporter.as_ref(), format!("Invalid priority fee '{}', keeping env/settings gas params",
-                    priority_input));
-            }
-        }
+    let priority = if priority_input.is_empty() {
+        env.get("PRIORITY_FEE_GWEI").map(String::as_str).unwrap_or("").trim()
+    } else {
+        priority_input.as_str()
+    };
+    if !priority.is_empty() && !priority.eq_ignore_ascii_case("auto") {
+        let pg = priority.parse::<f64>().context("invalid priority fee")?;
+        anyhow::ensure!(pg.is_finite() && pg * 1e9 >= 1.0 && pg * 1e9 < u128::MAX as f64,
+            "priority fee outside supported range");
+        gas_params = gas_params.with_priority_gwei(pg);
     }
     // Gas limit: MintOptions override → env/settings GAS_LIMIT. 0 = estimate (auto).
     let fixed_gas_limit: Option<u64> = {
@@ -1134,9 +1135,8 @@ pub async fn run_opensea_mint(
     log_always(reporter.as_ref(), format!("\nChecking balances..."));
     {
         let before_balance = wallets.iter().filter(|w| w.auth_ok).count();
-        let (base_fee_check, priority_check) = rpc.fee_history().await
-            .unwrap_or((U256::from(1_000_000_000u64), U256::from(1_000_000_000u64)));
-        let estimated_gas_cost = U256::from(fixed_gas_limit.unwrap_or(250_000)) * (base_fee_check + priority_check);
+        let (base_fee_check, priority_check) = rpc.fee_history().await?;
+        let estimated_gas_cost = U256::from(fixed_gas_limit.unwrap_or(250_000)) * gas::calculate_fees(&gas_params, base_fee_check, priority_check)?.0;
         let mut bal_handles = Vec::new();
         for w in &wallets {
             if !w.auth_ok {
@@ -1156,12 +1156,12 @@ pub async fn run_opensea_mint(
                 if let Some(w) = wallets.iter_mut().find(|w| w.address == addr) {
                     match bal_result {
                         Ok(bal) => {
-                            let needed = mint_value + estimated_gas_cost;
-                            let bal_eth = format!("{:.6}", (bal / U256::from(1e12 as u64)).to::<u128>() as f64 / 1e6);
-                            let need_eth = format!("{:.6}", (needed / U256::from(1e12 as u64)).to::<u128>() as f64 / 1e6);
+                            let needed = mint_value.saturating_add(estimated_gas_cost);
+                            let bal_eth = format!("{:.6}", (bal / U256::from(1e12 as u64)).saturating_to::<u128>() as f64 / 1e6);
+                            let need_eth = format!("{:.6}", (needed / U256::from(1e12 as u64)).saturating_to::<u128>() as f64 / 1e6);
                             if bal < needed {
                                 let deficit = needed - bal;
-                                let def_eth = format!("{:.6}", (deficit / U256::from(1e12 as u64)).to::<u128>() as f64 / 1e6);
+                                let def_eth = format!("{:.6}", (deficit / U256::from(1e12 as u64)).saturating_to::<u128>() as f64 / 1e6);
                                 log_always(reporter.as_ref(), format!("  [{}] LOW BALANCE: {} ETH (need {} ETH, deficit {} ETH)",
                                     sign::shorten_address(&addr),
                                     bal_eth,
@@ -1490,13 +1490,9 @@ pub async fn run_opensea_mint(
 
     let (base_fee, network_priority) = rpc
         .fee_history()
-        .await
-        .unwrap_or((U256::from(1_000_000_000u64), U256::from(1_000_000_000u64)));
+        .await?;
     let (max_fee, max_priority_fee) =
-        gas::calculate_fees(&gas_params, base_fee, network_priority).unwrap_or((
-            base_fee * U256::from(2u64) + network_priority,
-            network_priority,
-        ));
+        gas::calculate_fees(&gas_params, base_fee, network_priority)?;
 
     if cancelled(&cancel) {
         bail!("Mint cancelled before workers started");
@@ -1537,6 +1533,7 @@ pub async fn run_opensea_mint(
             env.get("USE_GQL").map(|v| v == "1" || v == "true").unwrap_or(false)
         });
         let initial_cached_tx = w.prefetched_tx.clone();
+        let budget = budget.clone();
         let max_attempts = max_attempts;
         let reporter = reporter.clone();
         let quiet_w = quiet;
@@ -1561,6 +1558,7 @@ pub async fn run_opensea_mint(
             let mut cached_tx: Option<(alloy_primitives::Address, U256, Bytes)> = initial_cached_tx;
             // Last failure message for exhaust path only (updated in place via helper).
             let mut last_error = String::new();
+            let fee_ceiling = max_fee.saturating_mul(U256::from(4));
             let mut max_fee = max_fee;
             let mut max_priority_fee = max_priority_fee;
 
@@ -1849,7 +1847,7 @@ pub async fn run_opensea_mint(
                                 ),
                             );
                             // Never send after failed sim — fatal fail, retryable retry.
-                            match classify_mint_error(&err_str) {
+                            match simulation_error(&err_str, attempt) {
                                 "fatal" => {
                                     report_wallet(reporter.as_ref(),
                                         &addr,
@@ -1919,7 +1917,7 @@ pub async fn run_opensea_mint(
                                     est_gas_start.elapsed().as_millis(),
                                     e));
                                 let err_str = format!("{}", e);
-                                match classify_mint_error(&err_str) {
+                                match simulation_error(&err_str, attempt) {
                                     "fatal" => {
                                         report_wallet(reporter.as_ref(),
                                             &addr,
@@ -1967,8 +1965,8 @@ pub async fn run_opensea_mint(
                 };
 
                 if dry_run {
-                    let gas_cost_eth = (gas_limit as f64 * max_fee.to::<u128>() as f64) / 1e18;
-                    let price_eth = (calldata_value.to::<u128>() as f64) / 1e18;
+                    let gas_cost_eth = (gas_limit as f64 * max_fee.saturating_to::<u128>() as f64) / 1e18;
+                    let price_eth = (calldata_value.saturating_to::<u128>() as f64) / 1e18;
                     let total_eth = gas_cost_eth + price_eth;
                     log_always(reporter.as_ref(), format!("\n[{}] DRY RUN REPORT t+{}ms",
                         sign::shorten_address(&addr),
@@ -2016,7 +2014,8 @@ pub async fn run_opensea_mint(
                     max_fee,
                     max_priority_fee,
                 };
-                let (raw, signed_hash) = match sign::sign_transaction(&signer, &tx) {
+                let (raw, signed_hash) = match budget.reserve(addr, nonce, gas_limit, max_fee)
+                .and_then(|_| sign::sign_transaction(&signer, &tx)) {
                     Ok((r, h)) => {
                         log_always(reporter.as_ref(), format!("[{}] sign OK {}ms raw={} bytes",
                             sign::shorten_address(&addr),
@@ -2095,10 +2094,14 @@ pub async fn run_opensea_mint(
                         } else if is_underpriced(&err_str) {
                             // Same calldata next attempt; only gas bumps.
                             cached_tx = Some((tx.to, tx.value, tx.data.clone()));
-                            let bump = 1.15f64;
-                            max_fee = U256::from((max_fee.to::<u128>() as f64 * bump) as u128);
-                            max_priority_fee =
-                                U256::from((max_priority_fee.to::<u128>() as f64 * bump) as u128);
+                            max_fee = gas::bump_fee_bps(max_fee, 11_500);
+                            max_priority_fee = gas::bump_fee_bps(max_priority_fee, 11_500);
+                            if max_fee > fee_ceiling {
+                                break (addr, MintResult {
+                                    address: addr, tx_hash: None, status: WalletStatus::Failed,
+                                    gas_used: None, block_number: None, error: Some("fee ceiling reached".into()),
+                                });
+                            }
                             continue;
                         } else {
                             report_wallet(reporter.as_ref(),
@@ -2132,7 +2135,6 @@ pub async fn run_opensea_mint(
                 let mut rbf_count = 0u32;
                 const MAX_RBF: u32 = 3;
                 const RBF_WAIT_SECS: u64 = 15;
-                const RBF_BUMP: f64 = 1.3;
 
                 let receipt_result = loop {
                     let wait = if rbf_count < MAX_RBF { RBF_WAIT_SECS } else { 75 };
@@ -2140,8 +2142,12 @@ pub async fn run_opensea_mint(
                         Ok(r) => break Ok(r),
                         Err(_) if rbf_count < MAX_RBF => {
                             rbf_count += 1;
-                            max_fee = U256::from((max_fee.to::<u128>() as f64 * RBF_BUMP) as u128);
-                            max_priority_fee = U256::from((max_priority_fee.to::<u128>() as f64 * RBF_BUMP) as u128);
+                            max_fee = gas::bump_fee_bps(max_fee, 13_000);
+                            max_priority_fee = gas::bump_fee_bps(max_priority_fee, 13_000);
+                            if max_fee > fee_ceiling || budget.reserve(addr, nonce, gas_limit, max_fee).is_err() {
+                                log_always(reporter.as_ref(), "RBF stopped: fee ceiling or gas budget reached");
+                                break rpc.wait_for_receipt(&current_hash, 75).await;
+                            }
                             log_always(reporter.as_ref(), format!("[{}] RBF #{} ({}s pending) gas->{} gwei",
                                 sign::shorten_address(&addr),
                                 rbf_count,
@@ -2205,6 +2211,7 @@ pub async fn run_opensea_mint(
                                 },
                             );
                         } else {
+                            budget.record_revert(info.gas_used, &receipt);
                             log_always(reporter.as_ref(), format!("[{}] REVERTED t+{}ms gas={} block={} tx={}",
                                 sign::shorten_address(&addr),
                                 mint_started_at.elapsed().as_millis(),
@@ -2379,6 +2386,9 @@ pub async fn run_opensea_mint(
         })
         .collect();
 
+    if let Some(cost) = budget.report() {
+        log_always(reporter.as_ref(), cost);
+    }
     Ok(MintRunSummary {
         slug: info.slug,
         chain: info.chain,
@@ -2441,4 +2451,18 @@ mod tests {
         assert_eq!(classify_mint_error("replacement transaction underpriced"), "retryable");
         assert_eq!(classify_mint_error(""), "retryable");
     }
+}
+fn simulation_error(msg: &str, attempt: u32) -> &'static str {
+    if attempt >= 3 && msg.to_ascii_lowercase().contains("execution reverted") {
+        "fatal"
+    } else {
+        classify_mint_error(msg)
+    }
+}
+
+#[test]
+fn simulation_reverts_stop_but_timeouts_remain_retryable() {
+    assert_eq!(simulation_error("execution reverted", 3), "fatal");
+    assert_eq!(simulation_error("execution reverted: InvalidProof", 1), "fatal");
+    assert_eq!(simulation_error("timeout", 3), "retryable");
 }
