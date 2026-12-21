@@ -2985,10 +2985,6 @@ async function loadSettings() {
   resetIdleLockTimer();
 }
 
-// Sniper preset removed — LIVE OpenSea mint is always fixed-gas / fast.// The #btn-sniper element is gone from index.html, so the handler that used to
-// live here was dead code. Its unguarded `invoke("apply_sniper")` would also
-// have failed silently: no error shown and gas defaults never applied.
-
 $("btn-save-settings").addEventListener("click", async () => {
   $("settings-msg").textContent = "Saving…";
   try {
@@ -6233,7 +6229,7 @@ const TASK_TEMPLATES = {
     gasLimit: null,
     phaseIndex: null,
     chainOverride: "auto",
-    skipEstimateOnOpen: true,
+    skipEstimateOnOpen: false,
   },
   standard: {
     name: "Mint",
@@ -6242,7 +6238,7 @@ const TASK_TEMPLATES = {
     gasLimit: null,
     phaseIndex: null,
     chainOverride: "auto",
-    skipEstimateOnOpen: true,
+    skipEstimateOnOpen: false,
   },
   manualGas: {
     name: "Manual gas",
@@ -6251,7 +6247,7 @@ const TASK_TEMPLATES = {
     gasLimit: 250000,
     phaseIndex: null,
     chainOverride: "auto",
-    skipEstimateOnOpen: true,
+    skipEstimateOnOpen: false,
   },
   multi: {
     name: "Multi qty",
@@ -6260,7 +6256,7 @@ const TASK_TEMPLATES = {
     gasLimit: null,
     phaseIndex: null,
     chainOverride: "auto",
-    skipEstimateOnOpen: true,
+    skipEstimateOnOpen: false,
   },
 };
 
@@ -6329,11 +6325,11 @@ function normalizeTask(raw) {
       t0.walletQuantities && typeof t0.walletQuantities === "object"
         ? t0.walletQuantities
         : null,
-    // Default true — live mint never needs per-task estimate toggle
-    skipEstimateOnOpen:
-      t0.skipEstimateOnOpen === false || t0.skipEstimateOnOpen === 0
-        ? false
-        : true,
+    // Old tasks were silently saved with bypass enabled. Require explicit opt-in.
+    explicitGasMode: true,
+    skipEstimateOnOpen: t0.source === "scatter"
+      ? t0.skipEstimateOnOpen !== false
+      : t0.explicitGasMode === true && t0.skipEstimateOnOpen === true,
     source: t0.source === "scatter" ? "scatter" : "os",
     autoForward: !!t0.autoForward,
     forwardTo: String(t0.forwardTo || "").trim(),
@@ -6362,6 +6358,7 @@ function taskToPersist(task) {
     priorityFeeGwei: task.priorityFeeGwei || "",
     atTime: task.atTime || "",
     walletQuantities: task.walletQuantities || null,
+    explicitGasMode: true,
     skipEstimateOnOpen: !!task.skipEstimateOnOpen,
     source: task.source === "scatter" ? "scatter" : "os",
     // `normalizeTask` reads this back, but it was never written — so a task
@@ -6769,7 +6766,10 @@ async function openTaskModal(opts = {}) {
   if ($("task-send-mode"))
     $("task-send-mode").value = pref.useFlashbots ? "flashbots" : "public";
   if ($("task-filter-balance")) $("task-filter-balance").checked = pref.filterBalance !== false;
-  if ($("task-skip-est")) $("task-skip-est").checked = pref.skipEstimateOnOpen !== false;
+  if ($("task-skip-est")) {
+    $("task-skip-est").closest("label").hidden = taskModalKind === "scatter";
+    $("task-skip-est").checked = taskModalKind === "scatter" || !!pref.skipEstimateOnOpen;
+  }
   if ($("task-prio")) $("task-prio").value = pref.priorityFeeGwei || "";
   if ($("task-at")) $("task-at").value = pref.atTime || "";
   if ($("task-auto-forward")) $("task-auto-forward").checked = !!pref.autoForward;
@@ -7300,7 +7300,8 @@ $("task-modal-save")?.addEventListener("click", () => {
     phaseStartAt,
     phaseLabel,
     filterBalance: $("task-filter-balance")?.checked !== false,
-    skipEstimateOnOpen: $("task-skip-est") ? !!$("task-skip-est").checked : true,
+    explicitGasMode: true,
+    skipEstimateOnOpen: !!$("task-skip-est")?.checked,
     priorityFeeGwei: ($("task-prio")?.value || "").trim(),
     atTime: ($("task-at")?.value || "").trim(),
     walletQuantities: collectTaskWalletQuantities(),

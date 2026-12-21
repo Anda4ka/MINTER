@@ -412,10 +412,9 @@ impl RpcClient {
             .and_then(|v| v.as_array())
             .and_then(|a| a.last())
             .and_then(|v| v.as_str())
-            .map(|s| {
-                U256::from_str_radix(s.strip_prefix("0x").unwrap_or(s), 16).unwrap_or_default()
-            })
-            .unwrap_or_default();
+            .context("eth_feeHistory: missing base fee")?;
+        let base_fee = U256::from_str_radix(base_fee.strip_prefix("0x").unwrap_or(base_fee), 16)
+            .context("eth_feeHistory: invalid base fee")?;
         let priority = result
             .get("reward")
             .and_then(|v| v.as_array())
@@ -423,11 +422,16 @@ impl RpcClient {
             .and_then(|v| v.as_array())
             .and_then(|a| a.first())
             .and_then(|v| v.as_str())
-            .map(|s| {
-                U256::from_str_radix(s.strip_prefix("0x").unwrap_or(s), 16)
-                    .unwrap_or(U256::from(1_500_000_000u64))
-            })
-            .unwrap_or(U256::from(1_500_000_000u64));
+            .and_then(|s| U256::from_str_radix(s.strip_prefix("0x").unwrap_or(s), 16).ok());
+        let priority = match priority {
+            Some(value) => value,
+            None => {
+                let tip = self.call("eth_maxPriorityFeePerGas", json!([])).await?;
+                let hex = tip.as_str().context("invalid RPC priority fee")?;
+                U256::from_str_radix(hex.strip_prefix("0x").unwrap_or(hex), 16)
+                    .context("invalid RPC priority fee hex")?
+            }
+        };
         Ok((base_fee, priority))
     }
 

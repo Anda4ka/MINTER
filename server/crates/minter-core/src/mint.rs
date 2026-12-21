@@ -217,43 +217,8 @@ pub(crate) fn in_phase_open_lag_window(stage_start_ts: Option<i64>, now_wall: i6
     (-1..=PHASE_OPEN_LAG_WINDOW_SECS).contains(&elapsed)
 }
 
-/// How long a reverted mint may keep re-firing after the scheduled open.
-///
-/// Timestamp-gated drops (SeaDrop `mintPublic` etc.) revert while
-/// `block.timestamp < startTime`, and Orbit-style chains (Robinhood ≈25s
-/// during the 2026-10-15 computersrh incident) can lag wall clock by tens
-/// of seconds — the eligible window opens that much later in wall time.
-pub(crate) const REVERT_RETRY_WINDOW_SECS: i64 = 120;
-/// Cap on resend attempts after an on-chain revert (each costs ~25k gas).
-pub(crate) const MAX_REVERT_RETRIES: u32 = 12;
-/// Longest single wait between revert retries while the chain clock catches up.
-pub(crate) const REVERT_RETRY_MAX_SLEEP_SECS: u64 = 30;
 /// Longest we may hold fire past the wall-clock open for chain-clock alignment.
 pub(crate) const CHAIN_LAG_DELAY_CAP_SECS: i64 = 60;
-
-/// Wall clock is inside the post-open window where a revert is worth retrying.
-pub(crate) fn in_revert_retry_window(stage_start_ts: Option<i64>, now_wall: i64) -> bool {
-    let Some(start) = stage_start_ts.filter(|s| *s > 0) else {
-        return false;
-    };
-    let elapsed = now_wall - start;
-    (0..=REVERT_RETRY_WINDOW_SECS).contains(&elapsed)
-}
-
-/// How long to wait before the next resend after a revert, so it does not
-/// burn on another block that is still timestamp-early: aim ~1s before the
-/// chain clock reaches the stage start, capped.
-pub(crate) fn revert_retry_wait_secs(chain_ts: u64, stage_start_ts: Option<i64>) -> u64 {
-    let Some(start) = stage_start_ts.filter(|s| *s > 0) else {
-        return 0;
-    };
-    let start = start as u64;
-    if chain_ts + 1 < start {
-        (start - chain_ts - 1).min(REVERT_RETRY_MAX_SLEEP_SECS)
-    } else {
-        0
-    }
-}
 
 /// Hold-fire delay so the first tx lands in (or just before) the first block
 /// whose timestamp is past the stage start. Zero unless the target is a
@@ -277,14 +242,8 @@ pub(crate) fn chain_lag_fire_delay(
     }
 }
 
-/// Policy after eth_estimateGas failure: always restore calldata; maybe force fixed gas.
-///
-/// Returns `(enriched_error, force_fixed_gas, wait_ms_override)`.
-/// `wait_ms_override = 0` → caller uses normal burst delays.
-///
-/// Force fixed-gas send only when the stage is **not yet open on chain**
-/// (`chain_ts < start`) with a small wait, or wall clock is still inside the
-/// post-open lag window — never when `chain_ts` is already past `end`.
+/// Return a diagnostic, whether the stage is near open, and retry delay.
+/// A near-open failure still requires a successful simulation before sending.
 pub(crate) fn estimate_fail_policy(
     err: &str,
     stage_start_ts: Option<i64>,
@@ -1014,7 +973,7 @@ fn balance_deficit(balance: U256, mint_value: U256, gas_cost: U256) -> Option<U2
 fn wei_to_eth_str(v: U256) -> String {
     format!(
         "{:.6}",
-        (v / U256::from(1e12 as u64)).to::<u128>() as f64 / 1e6
+        (v / U256::from(1e12 as u64)).saturating_to::<u128>() as f64 / 1e6
     )
 }
 
@@ -1143,6 +1102,7 @@ struct MintSharedContext {
     // Run knobs
     gas_multiplier: f64,
     fixed_gas_limit: Option<u64>,
+    budget: Arc<crate::budget::GasBudget>,
     max_attempts: u32,
     mint_all_remaining: bool,
     dry_run: bool,
@@ -1621,6 +1581,7 @@ fn spawn_worker(
         max_priority_fee: fees.max_priority_fee,
         use_gql_owned: shared.use_gql,
         prefetch_rx: prepared.prefetch,
+        budget: shared.budget.clone(),
         max_attempts: shared.max_attempts,
         reporter: shared.reporter.clone(),
         quiet_w: shared.quiet,
@@ -2155,6 +2116,7 @@ struct MintWalletWorkerContext {
     max_priority_fee: U256,
     use_gql_owned: bool,
     prefetch_rx: Option<tokio::sync::oneshot::Receiver<Option<CalldataTx>>>,
+    budget: Arc<crate::budget::GasBudget>,
     max_attempts: u32,
     reporter: Arc<dyn MintReporter>,
     quiet_w: bool,
@@ -2197,6 +2159,7 @@ async fn mint_wallet_worker(ctx: MintWalletWorkerContext) -> (Address, MintResul
         max_priority_fee,
         use_gql_owned,
         mut prefetch_rx,
+        budget,
         max_attempts,
         reporter,
         quiet_w,
@@ -2215,9 +2178,6 @@ async fn mint_wallet_worker(ctx: MintWalletWorkerContext) -> (Address, MintResul
     let mut attempt = 0u32;
     let burst_delays = [0u64, 50, 100, 200, 500, 1000, 2000, 3000];
     let mut burst_idx = 0usize;
-    // On-chain reverts inside the open window (chain clock behind the stage
-    // start) re-fire instead of failing the wallet outright.
-    let mut revert_retries: u32 = 0;
     // Retry calldata. Use take()+restore so every write is later read. The
     // pre-fetch, if there was one, lands here through `prefetch_rx` below.
     let mut cached_tx: Option<CalldataTx> = None;
@@ -2233,18 +2193,8 @@ async fn mint_wallet_worker(ctx: MintWalletWorkerContext) -> (Address, MintResul
     let mut max_priority_fee = max_priority_fee;
     // Cap underpriced/RBF fee escalation: never exceed 4× fee at worker start.
     let fee_ceiling = max_fee.saturating_mul(U256::from(4u64)).max(max_fee);
-    // Product rule: LIVE OpenSea mint is always fixed-gas / fast.
-    // No separate "sniper mode". Dry-run still estimates unless skip flags.
-    let wall_at_spawn = chrono::Utc::now().timestamp();
-    let auto_skip_estimate = dry_run_w
-        && !skip_preflight_w
-        && !skip_estimate_on_open
-        && in_phase_open_lag_window(stage_start_ts_w, wall_at_spawn);
-    let mut force_fixed_gas = if dry_run_w {
-        skip_preflight_w || skip_estimate_on_open || auto_skip_estimate
-    } else {
-        true
-    };
+    // Live bypass must be explicit.
+    let force_fixed_gas = skip_preflight_w || skip_estimate_on_open;
     let mut logged_auto_skip = false;
     let mut logged_reuse = false;
 
@@ -2589,12 +2539,8 @@ async fn mint_wallet_worker(ctx: MintWalletWorkerContext) -> (Address, MintResul
                 "LIVE_FIXED"
             } else if skip_preflight_w {
                 "SKIP_PREFLIGHT"
-            } else if skip_estimate_on_open {
-                "SKIP_ESTIMATE_ON_OPEN"
-            } else if auto_skip_estimate {
-                "AUTO_SKIP_ESTIMATE_ON_OPEN"
             } else {
-                "FIXED_GAS_AFTER_NOT_ACTIVE"
+                "SKIP_ESTIMATE_ON_OPEN"
             };
             if !logged_auto_skip {
                 logged_auto_skip = true;
@@ -2688,7 +2634,7 @@ async fn mint_wallet_worker(ctx: MintWalletWorkerContext) -> (Address, MintResul
                 Err(e) => {
                     let raw = format!("{}", e);
                     let now_wall = chrono::Utc::now().timestamp();
-                    let (enriched, force_fixed, wait_override) =
+                    let (enriched, near_open, wait_override) =
                         estimate_fail_policy(&raw, stage_start_ts_w, now_wall);
                     mint_log(
                         reporter.as_ref(),
@@ -2702,7 +2648,7 @@ async fn mint_wallet_worker(ctx: MintWalletWorkerContext) -> (Address, MintResul
                     );
                     // Always keep PREPARED calldata for the next attempt.
                     cached_tx = Some((to_addr, tx_value, calldata.clone()));
-                    match classify_mint_error(&raw) {
+                    match simulation_error(&raw, attempt) {
                         "fatal" => {
                             report_wallet(
                                 reporter.as_ref(),
@@ -2725,17 +2671,7 @@ async fn mint_wallet_worker(ctx: MintWalletWorkerContext) -> (Address, MintResul
                             );
                         }
                         _ => {
-                            if force_fixed {
-                                force_fixed_gas = true;
-                                log_always(
-                                    reporter.as_ref(),
-                                    format!(
-                                        "[{}] NotActive near open — next attempt FIXED gas send (no re-estimate / no GQL)",
-                                        sign::shorten_address(&addr)
-                                    ),
-                                );
-                            }
-                            if attempt == 1 || attempt % 5 == 0 || force_fixed {
+                            if attempt == 1 || attempt % 5 == 0 || near_open {
                                 log_always(
                                     reporter.as_ref(),
                                     format!(
@@ -2789,7 +2725,7 @@ async fn mint_wallet_worker(ctx: MintWalletWorkerContext) -> (Address, MintResul
                 Err(e) => {
                     let raw = format!("{}", e);
                     let now_wall = chrono::Utc::now().timestamp();
-                    let (enriched, force_fixed, wait_override) =
+                    let (enriched, near_open, wait_override) =
                         estimate_fail_policy(&raw, stage_start_ts_w, now_wall);
                     log_always(
                         reporter.as_ref(),
@@ -2802,7 +2738,7 @@ async fn mint_wallet_worker(ctx: MintWalletWorkerContext) -> (Address, MintResul
                     );
                     // Keep PREPARED calldata — do not re-fetch GQL on estimate retries.
                     cached_tx = Some((to_addr, tx_value, calldata.clone()));
-                    match classify_mint_error(&raw) {
+                    match simulation_error(&raw, attempt) {
                         "fatal" => {
                             report_wallet(
                                 reporter.as_ref(),
@@ -2825,17 +2761,7 @@ async fn mint_wallet_worker(ctx: MintWalletWorkerContext) -> (Address, MintResul
                             );
                         }
                         _ => {
-                            if force_fixed {
-                                force_fixed_gas = true;
-                                log_always(
-                                    reporter.as_ref(),
-                                    format!(
-                                        "[{}] NotActive near open — next attempt FIXED gas send (no re-estimate / no GQL)",
-                                        sign::shorten_address(&addr)
-                                    ),
-                                );
-                            }
-                            if attempt == 1 || attempt % 5 == 0 || force_fixed {
+                            if attempt == 1 || attempt % 5 == 0 || near_open {
                                 log_always(
                                     reporter.as_ref(),
                                     format!(
@@ -2968,7 +2894,8 @@ async fn mint_wallet_worker(ctx: MintWalletWorkerContext) -> (Address, MintResul
             max_fee,
             max_priority_fee,
         };
-        let (raw, signed_hash) = match sign::sign_transaction(&signer, &tx) {
+        let (raw, signed_hash) = match budget.reserve(addr, nonce, gas_limit, max_fee)
+                .and_then(|_| sign::sign_transaction(&signer, &tx)) {
             Ok((r, h)) => {
                 log_always(
                     reporter.as_ref(),
@@ -3311,11 +3238,11 @@ async fn mint_wallet_worker(ctx: MintWalletWorkerContext) -> (Address, MintResul
                 Err(_) if rbf_count < MAX_RBF => {
                     let next_fee = gas::bump_fee_bps(max_fee, RBF_BUMP_BPS);
                     let next_prio = gas::bump_fee_bps(max_priority_fee, RBF_BUMP_BPS);
-                    if next_fee > fee_ceiling {
+                    if next_fee > fee_ceiling || budget.reserve(addr, nonce, gas_limit, next_fee).is_err() {
                         log_always(
                             reporter.as_ref(),
                             format!(
-                                "[{}] RBF stopped — fee would exceed 4× start ceiling; waiting on existing candidates",
+                                "[{}] RBF stopped — fee ceiling or gas budget reached; waiting on existing candidates",
                                 sign::shorten_address(&addr)
                             ),
                         );
@@ -3449,58 +3376,7 @@ async fn mint_wallet_worker(ctx: MintWalletWorkerContext) -> (Address, MintResul
                             sign::shorten_hash(&mined_hash)
                         ),
                     );
-                    // computersrh 2026-10-15: a revert right at open on a
-                    // timestamp-gated drop means the tx landed in a block
-                    // whose timestamp is still before the stage start —
-                    // the chain clock lags wall clock (Robinhood ≈25s that
-                    // day). Re-fire (nonce+1, same calldata) instead of
-                    // failing the wallet 361ms into the run.
-                    let now_wall = chrono::Utc::now().timestamp();
-                    if revert_retries < MAX_REVERT_RETRIES
-                        && in_revert_retry_window(stage_start_ts_w, now_wall)
-                        && !cancelled(&cancel_w)
-                    {
-                        revert_retries += 1;
-                        // Pace off the chain clock so the resend does not
-                        // burn on another still-early block: wait to ~1s
-                        // before the chain clock reaches the stage start.
-                        let wait_secs = rpc
-                            .block_timestamp()
-                            .await
-                            .map(|chain_ts| revert_retry_wait_secs(chain_ts, stage_start_ts_w))
-                            .unwrap_or(0);
-                        log_always(
-                            reporter.as_ref(),
-                            format!(
-                                "[{}] revert looks time-gated (chain clock behind start) — \
-                                 resend {}/{} in {wait_secs}s (nonce {}→{})",
-                                sign::shorten_address(&addr),
-                                revert_retries,
-                                MAX_REVERT_RETRIES,
-                                nonce,
-                                nonce + 1
-                            ),
-                        );
-                        if wait_secs > 0 {
-                            tokio::time::sleep(std::time::Duration::from_secs(wait_secs)).await;
-                        }
-                        report_wallet(
-                            reporter.as_ref(),
-                            &addr,
-                            Some(WalletStatus::Sent),
-                            Some(format!(
-                                "revert retry {}/{} (blk {})",
-                                revert_retries, MAX_REVERT_RETRIES, info.block_number
-                            )),
-                            None,
-                            None,
-                        );
-                        // The reverted tx consumed its nonce. Same calldata,
-                        // same fees — the underpriced path bumps if needed.
-                        nonce += 1;
-                        cached_tx = Some((to_addr, tx_value, tx.data.clone()));
-                        continue;
-                    }
+                    // A mined revert consumed gas and nonce. Never broadcast again.
                     report_wallet(
                         reporter.as_ref(),
                         &addr,
@@ -3509,17 +3385,8 @@ async fn mint_wallet_worker(ctx: MintWalletWorkerContext) -> (Address, MintResul
                         Some(mined_hash),
                         Some("reverted".into()),
                     );
-                    break (
-                        addr,
-                        MintResult {
-                            address: addr,
-                            tx_hash: Some(mined_hash),
-                            status: WalletStatus::Failed,
-                            gas_used: Some(info.gas_used),
-                            block_number: Some(info.block_number),
-                            error: Some("reverted".to_string()),
-                        },
-                    );
+                    budget.record_revert(info.gas_used, &receipt);
+                    break (addr, receipt_to_result(addr, mined_hash, &info));
                 }
             }
             Err(e) => {
@@ -3851,6 +3718,7 @@ pub async fn run_opensea_mint(
     // ---- Run knobs: settings / .env → gas + retries + flags -------------
     let mut gas_params = GasParams::from_env(env);
     let max_attempts = max_retries_from_env(env);
+    let budget = Arc::new(crate::budget::GasBudget::new(env)?);
     let quiet = opts.quiet.unwrap_or_else(|| quiet_from_env(env));
     let skip_preflight_flag = opts
         .skip_preflight
@@ -3863,29 +3731,23 @@ pub async fn run_opensea_mint(
             .map(|v| v == "1" || v == "true")
             .unwrap_or(false)
     });
-    // Default true: OS mint should not require a per-task "skip estimate" checkbox.
-    let skip_estimate_on_open = opts.skip_estimate_on_open.unwrap_or(true);
+    let skip_estimate_on_open = opts.skip_estimate_on_open.unwrap_or(false);
     let priority_input = opts
         .priority_fee_gwei
         .clone()
         .unwrap_or_default()
         .trim()
         .to_string();
-    if !priority_input.is_empty() {
-        match priority_input.parse::<f64>() {
-            Ok(pg) if pg > 0.0 => {
-                gas_params = gas_params.with_priority_gwei(pg);
-            }
-            _ => {
-                log_always(
-                    reporter.as_ref(),
-                    format!(
-                        "Invalid priority fee '{}', keeping env/settings gas params",
-                        priority_input
-                    ),
-                );
-            }
-        }
+    let priority = if priority_input.is_empty() {
+        env.get("PRIORITY_FEE_GWEI").map(String::as_str).unwrap_or("").trim()
+    } else {
+        priority_input.as_str()
+    };
+    if !priority.is_empty() && !priority.eq_ignore_ascii_case("auto") {
+        let pg = priority.parse::<f64>().context("invalid priority fee")?;
+        anyhow::ensure!(pg.is_finite() && pg * 1e9 >= 1.0 && pg * 1e9 < u128::MAX as f64,
+            "priority fee outside supported range");
+        gas_params = gas_params.with_priority_gwei(pg);
     }
     // Gas limit: MintOptions override → env/settings GAS_LIMIT.
     // UI "auto" sends 0 — that must not wipe settings (250k). Only an explicit
@@ -4158,10 +4020,9 @@ pub async fn run_opensea_mint(
     // ---- Balance-gate headroom (one fee read for the whole run) ---------
     let (base_fee_check, priority_check) = rpc
         .fee_history()
-        .await
-        .unwrap_or((U256::from(1_000_000_000u64), U256::from(1_000_000_000u64)));
+        .await?;
     let estimated_gas_cost =
-        U256::from(fixed_gas_limit.unwrap_or(250_000)) * (base_fee_check + priority_check);
+        U256::from(fixed_gas_limit.unwrap_or(250_000)) * gas::calculate_fees(&gas_params, base_fee_check, priority_check)?.0;
 
     // ---- Concurrency limits ---------------------------------------------
     // Limit parallel SIWE calls — OpenSea returns 429 when all wallets auth at once.
@@ -4241,6 +4102,7 @@ pub async fn run_opensea_mint(
         estimated_gas_cost,
         gas_multiplier: gas_params.gas_multiplier,
         fixed_gas_limit,
+        budget: budget.clone(),
         max_attempts,
         mint_all_remaining,
         dry_run,
@@ -4824,8 +4686,7 @@ pub async fn run_opensea_mint(
                         ),
                     );
                 }
-                // LIVE always fixed-gas (see worker). Dry-run may still estimate.
-                if !dry_run {
+                if !dry_run && (skip_preflight || skip_estimate_on_open) {
                     log_always(
                         reporter.as_ref(),
                         "Live mint: fixed gas on open (no eth_estimateGas) — fast path",
@@ -4866,13 +4727,9 @@ pub async fn run_opensea_mint(
                 let (base_fee, network_priority) = shared
                     .rpc
                     .fee_history()
-                    .await
-                    .unwrap_or((U256::from(1_000_000_000u64), U256::from(1_000_000_000u64)));
+                    .await?;
                 let (max_fee, max_priority_fee) =
-                    gas::calculate_fees(&gas_params, base_fee, network_priority).unwrap_or((
-                        base_fee * U256::from(2u64) + network_priority,
-                        network_priority,
-                    ));
+                    gas::calculate_fees(&gas_params, base_fee, network_priority)?;
                 mint_started_at = std::time::Instant::now();
                 let fc = Arc::new(FeeContext {
                     max_fee,
@@ -5467,6 +5324,9 @@ pub async fn run_opensea_mint(
         })
         .collect();
 
+    if let Some(cost) = budget.report() {
+        log_always(reporter.as_ref(), cost);
+    }
     Ok(MintRunSummary {
         slug: info.slug,
         chain: info.chain,
@@ -5496,15 +5356,15 @@ mod tests {
         acquire_permit, balance_deficit, chain_lag_fire_delay, classify_mint_error,
         countdown_should_log, enrich_mint_rpc_error, estimate_fail_policy, fire_lag_ms_from_clock,
         format_not_active, gql_calldata_retry, gql_message, in_phase_open_lag_window,
-        in_revert_retry_window, millis_until_phase_open, needs_session_refresh, parse_not_active,
+        millis_until_phase_open, needs_session_refresh, parse_not_active,
         parse_tx_calldata_hex, phase_is_open, prefetch_err_class, prefetch_expired,
         prep_failure_summary, resolve_mint_gas_limit, resolve_opts_gas_limit,
-        resolve_wallet_quantity, retry_after_ms, revert_retry_wait_secs,
+        resolve_wallet_quantity, retry_after_ms,
         session_refresh_lead_secs, throttle_backoff_ms, within_lead_window, NotActiveInfo,
         PhaseBarrier, PrefetchGate, PrepareStage, ReadyQueue, CHAIN_LAG_DELAY_CAP_SECS,
-        MAX_REVERT_RETRIES, NONCE_REFRESH_LEAD_SECS, NOT_ACTIVE_CHAIN_WAIT_MAX_SECS,
+        NONCE_REFRESH_LEAD_SECS, NOT_ACTIVE_CHAIN_WAIT_MAX_SECS,
         PHASE_OPEN_LAG_WINDOW_SECS, PREFETCH_HANDOFF_SECS, PREFETCH_LEAD_SECS,
-        REVERT_RETRY_MAX_SLEEP_SECS, REVERT_RETRY_WINDOW_SECS, WORKER_RETRY_AFTER_MAX_MS,
+        WORKER_RETRY_AFTER_MAX_MS,
     };
     use alloy_primitives::U256;
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -6088,19 +5948,19 @@ mod tests {
     }
 
     #[test]
-    fn estimate_fail_policy_forces_fixed_near_open() {
+    fn estimate_fail_policy_marks_lag_near_open() {
         let start = 1_784_732_400i64;
         // wall 10s after open
         let (enriched, force, wait_ms) =
             estimate_fail_policy(WONKIES_NOT_ACTIVE, Some(start), start + 10);
-        assert!(force, "should force fixed gas");
+        assert!(force, "should flag stage lag");
         assert!((150..=2_000).contains(&wait_ms), "wait_ms={wait_ms}");
         assert!(enriched.contains("NotActive"), "{enriched}");
     }
 
     #[test]
-    fn estimate_fail_policy_forces_fixed_from_chain_wait_alone() {
-        // Phase start far in past by wall, but decoded wait is 1s → still force fixed.
+    fn estimate_fail_policy_marks_lag_from_chain_wait_alone() {
+        // Phase start far in past by wall, but decoded wait is 1s → still flag lag.
         let (enriched, force, wait_ms) =
             estimate_fail_policy(WONKIES_NOT_ACTIVE, Some(1_000_000), 2_000_000);
         assert!(force, "chain wait 1s ≤ {NOT_ACTIVE_CHAIN_WAIT_MAX_SECS}");
@@ -6131,42 +5991,6 @@ mod tests {
     }
 
     #[test]
-    fn revert_retry_window_bounds() {
-        let start = 1_000_000i64;
-        assert!(!in_revert_retry_window(Some(start), start - 1), "not open yet");
-        assert!(in_revert_retry_window(Some(start), start));
-        assert!(in_revert_retry_window(
-            Some(start),
-            start + REVERT_RETRY_WINDOW_SECS
-        ));
-        assert!(
-            !in_revert_retry_window(Some(start), start + REVERT_RETRY_WINDOW_SECS + 1),
-            "too late — the drop is either long open or gone"
-        );
-        assert!(!in_revert_retry_window(None, start));
-        assert!(!in_revert_retry_window(Some(0), start));
-    }
-
-    #[test]
-    fn revert_retry_wait_sleeps_only_while_chain_clock_is_early() {
-        let start = 1_000_000i64;
-        // Chain 25s behind the stage start → wait ~24s, not a full 25 (the
-        // resend needs its own send latency to reach the eligible block).
-        assert_eq!(revert_retry_wait_secs((start - 25) as u64, Some(start)), 24);
-        // One second short of the start → no more sleep, fire now.
-        assert_eq!(revert_retry_wait_secs(start as u64 - 1, Some(start)), 0);
-        // Already past the start → no sleep (revert was something else).
-        assert_eq!(revert_retry_wait_secs((start + 5) as u64, Some(start)), 0);
-        // Huge gap is capped so one bad probe cannot stall the worker.
-        assert_eq!(
-            revert_retry_wait_secs(0, Some(start)),
-            REVERT_RETRY_MAX_SLEEP_SECS
-        );
-        // No schedule info → immediate resend, the window check still gates it.
-        assert_eq!(revert_retry_wait_secs(0, None), 0);
-    }
-
-    #[test]
     fn chain_lag_fire_delay_only_for_timestamp_gated_local_builds() {
         let start = 1_000_000i64;
         // computersrh case: chain clock 25s behind → hold ~24s.
@@ -6177,14 +6001,13 @@ mod tests {
         assert_eq!(chain_lag_fire_delay((start + 1) as u64, Some(start), true), 0);
         // Borderline: exactly 1s behind → no hold (tx send latency covers it).
         assert_eq!(chain_lag_fire_delay(start as u64 - 1, Some(start), true), 0);
-        // Absurd lag is capped; the revert-retry loop mops up the rest.
+        // Absurd lag is capped.
         assert_eq!(
             chain_lag_fire_delay(0, Some(start), true),
             CHAIN_LAG_DELAY_CAP_SECS
         );
         // No schedule → nothing to align to.
         assert_eq!(chain_lag_fire_delay(0, None, true), 0);
-        assert!(MAX_REVERT_RETRIES >= 8, "a few blocks of drift must stay coverable");
     }
 
     #[test]
@@ -6310,4 +6133,27 @@ mod tests {
         assert!(!gate.open_now(), "later winners must not re-notify");
         assert!(gate.is_open());
     }
+}
+
+fn simulation_error(msg: &str, attempt: u32) -> &'static str {
+    if attempt >= 3 && msg.to_ascii_lowercase().contains("execution reverted") {
+        "fatal"
+    } else {
+        classify_mint_error(msg)
+    }
+}
+
+#[test]
+fn simulation_reverts_stop_but_timeouts_remain_retryable() {
+    assert_eq!(simulation_error("execution reverted", 3), "fatal");
+    assert_eq!(simulation_error("execution reverted: InvalidProof", 1), "fatal");
+    assert_eq!(simulation_error("timeout", 3), "retryable");
+}
+
+#[test]
+fn mined_revert_is_a_terminal_failure() {
+    let info = crate::rpc::ReceiptInfo { success: false, gas_used: 25_000, block_number: 42 };
+    let result = receipt_to_result(Address::ZERO, B256::ZERO, &info);
+    assert!(matches!(result.status, WalletStatus::Failed));
+    assert_eq!(result.gas_used, Some(25_000));
 }

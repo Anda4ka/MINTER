@@ -29,8 +29,8 @@ pub struct Session {
     config_path: PathBuf,
     /// Optional legacy `.env` (migration + CLI mint env map).
     env_path: PathBuf,
-    password: Option<Zeroizing<String>>,
-    pub signers: Vec<Signer>,
+    password: Option<std::sync::Arc<Zeroizing<String>>>,
+    pub signers: std::sync::Arc<[Signer]>,
     pub settings: Settings,
     pub env: HashMap<String, String>,
     pub dry_run: bool,
@@ -135,7 +135,7 @@ impl Session {
             config_path,
             env_path,
             password: None,
-            signers: Vec::new(),
+            signers: std::sync::Arc::default(),
             settings,
             env,
             dry_run,
@@ -202,19 +202,19 @@ impl Session {
         let vault = Vault::new(&self.vault_path);
         if !vault.exists() {
             // Create empty session password for new vault
-            self.password = Some(Zeroizing::new(password.to_string()));
-            self.signers.clear();
+            self.password = Some(std::sync::Arc::new(Zeroizing::new(password.to_string())));
+            self.signers = std::sync::Arc::default();
             return Ok(0);
         }
         let keys = vault.decrypt_keys(password)?;
-        self.password = Some(Zeroizing::new(password.to_string()));
+        self.password = Some(std::sync::Arc::new(Zeroizing::new(password.to_string())));
         self.rebuild_signers_from_keys(&keys);
         Ok(self.signers.len())
     }
 
     pub fn lock(&mut self) {
         self.password = None;
-        self.signers.clear();
+        self.signers = std::sync::Arc::default();
     }
 
     fn rebuild_signers_from_keys(&mut self, keys: &[Zeroizing<String>]) {
@@ -326,7 +326,7 @@ impl Session {
                 }
             });
         let mut rows = Vec::new();
-        for s in &self.signers {
+        for s in self.signers.iter() {
             let addr = s.address();
             let addr_s = format!("{:?}", addr);
             if let Some(ref f) = filter {
@@ -402,7 +402,10 @@ impl Session {
             .save(&self.config_path)
             .context("write config.json")?;
         // Optional: keep .env mirror for CLI tools that still open .env
-        let _ = self.settings.save_to_env_file(&self.env_path);
+        self.settings.save_to_env_file(&self.env_path)?;
+        for key in ["ALCHEMY_API_KEY", "ALCHEMYAPIKEY", "alchemyapikey"] {
+            self.env.remove(key);
+        }
         for (k, v) in self.settings.to_env_map() {
             self.env.insert(k, v);
         }
@@ -555,12 +558,10 @@ impl Session {
     }
 
     /// Sweep native ETH from all vault wallets to `destination`.
-    /// `confirm` is ignored (kept for API stability; no typed CONFIRM gate).
     pub async fn sweep_eth(
         &self,
         destination: &str,
         dry_run: bool,
-        _confirm: &str,
     ) -> Result<Vec<SweepResultRow>> {
         if self.signers.is_empty() {
             bail!("No wallets unlocked");
@@ -580,13 +581,11 @@ impl Session {
     }
 
     /// Sweep ERC-721 NFTs from all vault wallets to `destination`.
-    /// `confirm` is ignored (kept for API stability; no typed CONFIRM gate).
     pub async fn sweep_nfts(
         &self,
         contract: &str,
         destination: &str,
         dry_run: bool,
-        _confirm: &str,
     ) -> Result<Vec<SweepResultRow>> {
         if self.signers.is_empty() {
             bail!("No wallets unlocked");
@@ -630,11 +629,9 @@ impl Session {
     }
 
     /// Run OpenSea mint (sniper path). No typed CONFIRM — Start runs live immediately.
-    /// `confirm` is ignored (kept for API stability).
     pub async fn run_opensea_mint(
         &self,
         opts: MintOptions,
-        _confirm: &str,
         reporter: std::sync::Arc<dyn crate::progress::MintReporter>,
     ) -> Result<crate::mint::MintRunSummary> {
         if self.signers.is_empty() {
@@ -658,11 +655,9 @@ impl Session {
     }
 
     /// OpenSea mint with optional cancel flag (desktop Stop button).
-    /// No typed CONFIRM — Start runs live immediately. `confirm` is ignored.
     pub async fn run_opensea_mint_cancellable(
         &self,
         opts: MintOptions,
-        _confirm: &str,
         reporter: std::sync::Arc<dyn crate::progress::MintReporter>,
         cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
     ) -> Result<crate::mint::MintRunSummary> {
@@ -1169,7 +1164,6 @@ impl Session {
         params: Vec<String>,
         value_eth: &str,
         dry_run: bool,
-        _confirm: &str,
         wallet_addresses: Option<Vec<String>>,
     ) -> Result<Vec<SweepResultRow>> {
         if self.signers.is_empty() {

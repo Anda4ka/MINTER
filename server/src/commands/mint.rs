@@ -56,8 +56,8 @@ pub async fn run_mint(
         phase_index: input.phase_index,
         at_time,
         use_gql: None,
-        // LIVE path ignores preflight estimate (core always fixed-gas on live).
-        skip_preflight: None,
+        // The task must opt into bypass, even on profiles with legacy fast defaults.
+        skip_preflight: Some(false),
         quiet: Some(false),
         priority_fee_gwei: input.priority_fee_gwei,
         gas_limit: input.gas_limit,
@@ -65,8 +65,7 @@ pub async fn run_mint(
         chain_override,
         proxy_overrides: input.proxy_overrides,
         wallet_quantities: input.wallet_quantities,
-        // Default true — no per-task "sniper" checkbox required.
-        skip_estimate_on_open: Some(input.skip_estimate_on_open.unwrap_or(true)),
+        skip_estimate_on_open: Some(input.skip_estimate_on_open.unwrap_or(false)),
         use_flashbots: input.use_flashbots,
         auto_forward: input.auto_forward,
         forward_to: input.forward_to,

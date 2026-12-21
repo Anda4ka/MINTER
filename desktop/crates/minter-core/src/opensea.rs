@@ -470,11 +470,7 @@ async fn siwe_auth_once(
     }
 
     let auth_data: serde_json::Value = verify_resp.json().await?;
-    let access_token = auth_data
-        .get("accessToken")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .to_string();
+    let access_token = verified_token(&auth_data, &addr_str)?;
 
     Ok(AuthSession {
         access_token,
@@ -1223,4 +1219,25 @@ mod available_qty_tests {
         let info = collection(vec![s.clone()], Some(1));
         assert_eq!(available_mint_quantity(&info, &s), None);
     }
+}
+
+// Cookie-only SIWE sessions are valid but cannot be cached as bearer tokens.
+fn verified_token(body: &serde_json::Value, expected: &str) -> Result<String> {
+    let token = body["accessToken"].as_str().unwrap_or_default().trim();
+    let user = body["user"]["address"].as_str().unwrap_or_default().trim();
+    if !user.is_empty() && !user.eq_ignore_ascii_case(expected) {
+        bail!("OpenSea verified a different wallet");
+    }
+    if token.is_empty() && user.is_empty() {
+        bail!("OpenSea returned neither an access token nor a verified user");
+    }
+    Ok(token.into())
+}
+
+#[test]
+fn verify_requires_token_or_matching_cookie_user() {
+    assert!(verified_token(&json!({"accessToken":" "}), "0xabc").is_err());
+    assert!(verified_token(&json!({"user":{"address":"0xdef"}}), "0xabc").is_err());
+    assert_eq!(verified_token(&json!({"user":{"address":"0xABC"}}), "0xabc").unwrap(), "");
+    assert_eq!(verified_token(&json!({"accessToken":" token "}), "0xabc").unwrap(), "token");
 }
