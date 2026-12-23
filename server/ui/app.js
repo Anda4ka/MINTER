@@ -77,13 +77,38 @@ async function openExternalUrl(url) {
   }
 }
 
+/** Document-lifetime listeners; removed on real unload (kept for bfcache). */
+const pageCleanups = new Set();
+function addPageCleanup(fn) {
+  pageCleanups.add(fn);
+}
+if (typeof window.addEventListener === "function") {
+  window.addEventListener(
+    "pagehide",
+    (e) => {
+      if (e.persisted) return;
+      for (const fn of [...pageCleanups]) {
+        pageCleanups.delete(fn);
+        try {
+          fn();
+        } catch (_) {
+          /* best-effort teardown */
+        }
+      }
+    },
+    { once: true }
+  );
+}
+
 // Creator / social links → system browser
-document.addEventListener("click", (e) => {
+function onCreatorLinkClick(e) {
   const a = e.target.closest("a.creator-link");
   if (!a || !a.href) return;
   e.preventDefault();
   openExternalUrl(a.href).catch(console.warn);
-});
+}
+document.addEventListener("click", onCreatorLinkClick);
+addPageCleanup(() => document.removeEventListener("click", onCreatorLinkClick));
 
 const ROW_H = 36;
 const OVERSCAN = 8;
@@ -345,7 +370,8 @@ function paintVirtualTbody(wrap, tbody, count, paintRow) {
 
 function bindVirtualScroll(wrapId, onScroll) {
   const wrap = $(wrapId);
-  if (!wrap || wrap.dataset.vbound === "1") return;
+  if (!wrap) return;
+  if (wrap._vunbind) wrap._vunbind();
   wrap.dataset.vbound = "1";
   let ticking = false;
   const tick = () => {
@@ -359,9 +385,20 @@ function bindVirtualScroll(wrapId, onScroll) {
   wrap.addEventListener("scroll", tick);
   // These wrappers are vh-sized and (for the mint table) user-resizable, so a
   // height change alone can expose rows the last paint never filled in.
+  let ro = null;
   if (typeof ResizeObserver !== "undefined") {
-    new ResizeObserver(tick).observe(wrap);
+    ro = new ResizeObserver(tick);
+    ro.observe(wrap);
   }
+  const unbind = () => {
+    wrap.removeEventListener("scroll", tick);
+    if (ro) ro.disconnect();
+    delete wrap.dataset.vbound;
+    if (wrap._vunbind === unbind) wrap._vunbind = null;
+    pageCleanups.delete(unbind);
+  };
+  wrap._vunbind = unbind;
+  addPageCleanup(unbind);
 }
 
 
@@ -812,6 +849,7 @@ function hide(el) {
  * Also restores focus to whatever was focused before the overlay opened.
  */
 const focusTraps = new WeakMap();
+const activeFocusTraps = new Set();
 
 const FOCUSABLE_SEL =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -846,12 +884,14 @@ function trapFocus(overlay) {
 
   document.addEventListener("keydown", onKeydown, true);
   focusTraps.set(overlay, { onKeydown, restoreTo });
+  activeFocusTraps.add(overlay);
 }
 
 function releaseFocus(overlay) {
   const entry = overlay && focusTraps.get(overlay);
   if (!entry) return;
   focusTraps.delete(overlay);
+  activeFocusTraps.delete(overlay);
   document.removeEventListener("keydown", entry.onKeydown, true);
   if (entry.restoreTo && document.contains(entry.restoreTo)) {
     try {
@@ -861,6 +901,15 @@ function releaseFocus(overlay) {
     }
   }
 }
+
+addPageCleanup(() => {
+  for (const overlay of [...activeFocusTraps]) {
+    const entry = focusTraps.get(overlay);
+    if (entry) document.removeEventListener("keydown", entry.onKeydown, true);
+    focusTraps.delete(overlay);
+    activeFocusTraps.delete(overlay);
+  }
+});
 
 function openConfirmModal(opts) {
   const {

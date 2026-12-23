@@ -38,6 +38,17 @@ const DISCOVERY_EVERY_SECS: u64 = 10 * 60;
 /// Reminder/pre-mint dedupe keys older than this are pruned.
 const SENT_TTL_SECS: i64 = 48 * 3600;
 
+/// Persisted dedupe state so reminders survive a daemon restart.
+#[derive(serde::Serialize, serde::Deserialize, Default, Clone)]
+struct DedupeState {
+    /// key → unix secs when it was recorded (TTL-pruned).
+    sent: std::collections::HashMap<String, i64>,
+    /// slug → unix secs of the last mint_soon for that drop.
+    last_soon: std::collections::HashMap<String, i64>,
+    /// slug → unix secs of the last stage_open for that drop.
+    last_open: std::collections::HashMap<String, i64>,
+}
+
 pub fn spawn(state: Arc<AppState>) {
     tokio::spawn(async move {
         run(state).await;
@@ -47,12 +58,23 @@ pub fn spawn(state: Arc<AppState>) {
 async fn run(state: Arc<AppState>) {
     let mut last_feed: u64 = 0;
     let mut last_discovery: u64 = 0;
+    let dedupe_path = dedupe_path(&state);
+    let loaded = load_dedupe(&dedupe_path);
     // key → unix secs when it was recorded (TTL-pruned).
-    let mut sent: std::collections::HashMap<String, i64> = Default::default();
+    let mut sent: std::collections::HashMap<String, i64> = loaded
+        .as_ref()
+        .map(|d| d.sent.clone())
+        .unwrap_or_default();
     // slug → unix secs of the last mint_soon for that drop.
-    let mut last_soon: std::collections::HashMap<String, i64> = Default::default();
+    let mut last_soon: std::collections::HashMap<String, i64> = loaded
+        .as_ref()
+        .map(|d| d.last_soon.clone())
+        .unwrap_or_default();
     // slug → unix secs of the last stage_open for that drop.
-    let mut last_open: std::collections::HashMap<String, i64> = Default::default();
+    let mut last_open: std::collections::HashMap<String, i64> = loaded
+        .as_ref()
+        .map(|d| d.last_open.clone())
+        .unwrap_or_default();
     let mut lock_alerted = false;
     let mut last_auto_scan_ok: u64 = 0;
 
@@ -112,6 +134,15 @@ async fn run(state: Arc<AppState>) {
                 &mut sent,
                 &mut last_soon,
                 &mut last_open,
+            )
+            .await;
+            save_dedupe(
+                &dedupe_path,
+                &DedupeState {
+                    sent: sent.clone(),
+                    last_soon: last_soon.clone(),
+                    last_open: last_open.clone(),
+                },
             )
             .await;
         }
@@ -196,6 +227,15 @@ async fn run(state: Arc<AppState>) {
                                 // tick — the T−6h window is a one-shot.
                                 if started {
                                     sent.insert(key, now as i64);
+                                    save_dedupe(
+                                        &dedupe_path,
+                                        &DedupeState {
+                                            sent: sent.clone(),
+                                            last_soon: last_soon.clone(),
+                                            last_open: last_open.clone(),
+                                        },
+                                    )
+                                    .await;
                                     break; // one slug per tick
                                 }
                             }
@@ -313,4 +353,28 @@ fn feed_path(state: &AppState) -> std::path::PathBuf {
 
 fn snapshot_path(state: &AppState) -> std::path::PathBuf {
     cal::snapshot_path(state)
+}
+
+/// `calendar_dedupe.json` next to `calendar_feed.json` in the session's data dir.
+fn dedupe_path(state: &AppState) -> std::path::PathBuf {
+    let mut p = cal::feed_path(state);
+    p.set_file_name("calendar_dedupe.json");
+    p
+}
+
+/// Load persisted dedupe state. Absent or malformed file → fresh state.
+fn load_dedupe(path: &std::path::Path) -> Option<DedupeState> {
+    let json = std::fs::read_to_string(path).ok()?;
+    serde_json::from_str(&json).ok()
+}
+
+/// Persist dedupe state to disk. Failures are logged but never fatal.
+async fn save_dedupe(path: &std::path::Path, dedupe: &DedupeState) {
+    let path = path.to_path_buf();
+    match serde_json::to_string_pretty(dedupe) {
+        Ok(json) => {
+            let _ = tokio::task::spawn_blocking(move || std::fs::write(&path, json)).await;
+        }
+        Err(e) => eprintln!("calendar: dedupe serialize failed: {e}"),
+    }
 }

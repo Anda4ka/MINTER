@@ -6184,7 +6184,7 @@ mod tests {
         );
         // No schedule → nothing to align to.
         assert_eq!(chain_lag_fire_delay(0, None, true), 0);
-        assert!(MAX_REVERT_RETRIES >= 8, "a few blocks of drift must stay coverable");
+        const { assert!(MAX_REVERT_RETRIES >= 8) };
     }
 
     #[test]

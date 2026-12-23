@@ -13,9 +13,10 @@ Headless-минтер OpenSea. Работает на Ubuntu-сервере; уп
 | | |
 |---|---|
 | Слой команд | все 65 десктопных команд портированы, плюс команды OS Buy stream, Flip Offer и Mint Calendar (feed/scan/snapshot/status, telegram_test) |
-| Rust-тесты | 614 проходят — `cargo test --workspace` (470 unit + 25 integration в `minter-core`, 144 здесь) |
-| Контракт шима | 16 проходят против живого сервера — `node tests/shim_contract.mjs` |
-| Линт | `cargo clippy --all-targets -- -D warnings` чистый |
+| Rust-тесты | 638 проходят — `cargo test --workspace` (495 в `minter-core`, 143 здесь, вкл. market DB, gap detection, агрегацию, retention и интеграционные сюиты) |
+| Контракт шима | 20 проходят, сервер не нужен — `node tests/shim_contract.mjs`; ещё 2 живых проверки с `LIVE=1` против запущенного сервера |
+| Chart ingest | `node tests/chart_ingest.mjs` — гоняет настоящий путь данных `ui/os-terminal-chart.js` |
+| Линт | `cargo clippy --workspace --all-targets -- -D warnings` чистый |
 | HTTP-поверхность | проверено curl: dispatch, envelopes, CSP, проверка `Host`, проверка `X-Minter`, отказ не-loopback, upload + разрешение токена, отказ typed-path, SSE-заголовки + keepalive |
 | Браузер, руками оператора | проверено — см. ниже |
 | Сборка на Linux | проверено — без OpenSSL и без GUI-библиотек |
@@ -29,7 +30,7 @@ Headless-минтер OpenSea. Работает на Ubuntu-сервере; уп
 закрытии вкладки.
 
 Обратите внимание на `--workspace`: корень этого дерева сам является пакетом,
-поэтому голый `cargo test` пропускает `minter-core` с его 470 тестами.
+поэтому голый `cargo test` пропускает `minter-core` с его 495 тестами.
 
 ## Что осталось
 
@@ -51,14 +52,16 @@ Headless-минтер OpenSea. Работает на Ubuntu-сервере; уп
       лимиты самой OpenSea.
 
 `tests/shim_contract.mjs` загружает `assets/tauri-shim.js` в заглушку DOM и гоняет
-его против запущенного сервера: три глобала, которые деструктурирует `app.js`,
+его: три глобала, которые деструктурирует `app.js`,
 аргументы в camelCase, разворачивание ошибок, оба пути отмены пикера,
 круг pick → upload → token → `read_text_file` и доставка событий,
-включая кривые фреймы и падающие слушатели. Запускайте при поднятом сервере:
+включая кривые фреймы и падающие слушатели. Юнит-секция работает сама; живые
+проверки включаются `LIVE=1`:
 
 ```bash
-cargo run &                       # или укажите BASE= на уже запущенный инстанс
-BASE=http://127.0.0.1:7777 node tests/shim_contract.mjs
+node tests/shim_contract.mjs                                    # юниты, сервер не нужен
+BASE=http://127.0.0.1:7777 LIVE=1 node tests/shim_contract.mjs  # + живые проверки
+node tests/chart_ingest.mjs                                     # путь данных графика
 ```
 
 Это покрывает логику шима, но **не** сам браузер — порядок скриптов,
@@ -115,7 +118,7 @@ UI вшивается на этапе компиляции через `include_d
   против 1 764 000 у отдельных отправок — но на **ни разу не использованных**
   адресах этот путь дороже: перевод на свежий аккаунт изнутри контракта платит
   25 000 газа, которых у обычной транзакции нет.
-- **OS Buy stream.** Отдельная страница: листинги OpenSea примерно раз в 400 мс,
+- **OS Buy stream.** Отдельная страница: листинги OpenSea примерно раз в 2 с,
   в activity только продажи и офферы, покупка только с закреплённого buyer.
   См. [OS Buy и Flip Offer](#os-buy-и-flip-offer).
 - **Flip Offer.** После минта слить NFT в collection-оффер этой коллекции —
@@ -325,9 +328,11 @@ pre-mint T−6ч) на фоне — скан переживает обрыв с�
 
 ## OS Buy и Flip Offer
 
-Обе страницы требуют **ключ OpenSea API** в Settings (Connection). Он лежит в
-`config.json` рядом с ключом Alchemy, в лог не пишется; пустое поле при
-сохранении оставляет прежнее значение. Сеть этих страниц — Robinhood (4663);
+Обе страницы требуют **ключ OpenSea API** в Settings (Connection). Он хранится
+зашифрованным в `opensea_keys.vault` (не в `config.json` и не в логах);
+старый plaintext-ключ из `config.json` при первом использовании сам
+мигрирует в vault, а пустое поле при сохранении оставляет прежнее значение.
+Сеть этих страниц — Robinhood (4663);
 Ink (57073) тоже поддерживается целиком — выбери её в селекте сети.
 
 Поддерживаемые сети (chainId): Ethereum 1, Base 8453, Polygon 137, Arbitrum
@@ -342,7 +347,7 @@ Shape 360, ApeChain 33139, Monad 143, MegaETH 4326, Robinhood 4663, Ink 57073, A
 Закрепите один кошелёк из vault звёздочкой ★. Только он имеет право покупать —
 `buy_os_listing` отвергнет любой другой. Change снимает закрепление.
 
-- Slug коллекции и max ETH, затем Scan. Live держит стакан свежим (~400 мс),
+- Slug коллекции и max ETH, затем Scan. Live держит стакан свежим (~2 с),
   пока страница открыта.
 - Доска — самые дешёвые листинги. `NEW` / `CHG` — только что появился или
   сдвинулся; `SOLD` только на реальном событии продажи с ценой, а не на строке,
@@ -355,8 +360,8 @@ Shape 360, ApeChain 33139, Monad 143, MegaETH 4326, Robinhood 4663, Ink 57073, A
   закреплённый buyer. MintBusyGuard по-прежнему один: один денежный путь на
   процесс.
 
-Картинки NFT грузятся с `seadn.io` / `openseauserdata.com`; CSP `img-src`
-пускает только эти хосты из внешних.
+Картинки NFT грузятся с `seadn.io` / `openseauserdata.com` /
+`static.opensea.io`; CSP `img-src` пускает только эти хосты из внешних.
 
 ### Flip Offer
 
@@ -430,15 +435,15 @@ sudo apt install -y build-essential pkg-config cmake perl git curl
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y   # нужен 1.85+ (edition 2024)
 
 # НЕ нужно: libwebkit2gtk-4.1-dev, libgtk-3-dev, libsoup-3.0-dev, libssl-dev.
-# minter-server не зависит ни от Tauri, ни от OpenSSL. Проверка:
-cd cli-minter
+# minter-server не зависит ни от Tauri, ни от OpenSSL. Проверка из корня дерева:
 cargo tree | grep -iE 'tauri|rfd|gtk|webkit|soup|native-tls' || echo clean
 
 cargo build --release -j 2       # -j 2 на машине с 7 ГБ RAM; дефолт уходит в OOM
 ```
 
 Больше на машине ничего не нужно — ни чекаута MINTER, ни Node (он только для
-`tests/shim_contract.mjs`), ни графических библиотек, ни OpenSSL. TLS только
+JS-контрактных тестов: `tests/shim_contract.mjs` и `tests/chart_ingest.mjs`),
+ни графических библиотек, ни OpenSSL. TLS только
 rustls; проверить — `ldd target/release/minter-server | grep -i ssl` должен
 ничего не найти.
 
@@ -449,7 +454,8 @@ MINTER_BIND=127.0.0.1:7777      # по умолчанию; откажется с
                                 #   если не задан ещё и MINTER_TOKEN
 MINTER_UPLOAD_DIR=/run/minter/uploads
 MINTER_TOKEN=...                # необязательный общий секрет; тогда один раз откройте /?t=<token>
-MINTER_ALLOWED_HOSTS=...        # дополнительные значения Host; нужно за Tailscale Serve
+MINTER_ALLOWED_HOSTS=host:port  # записи строго host:port (Host-заголовок несёт
+                                #   порт); нужно за Tailscale Serve
 MINTER_UI_DIR=...               # необязательно, отдавать UI с диска вместо встроенной копии
 QUIET=1 / DEBUG=1               # пробрасываются в minter-core
 ```
@@ -457,7 +463,12 @@ QUIET=1 / DEBUG=1               # пробрасываются в minter-core
 Все файлы данных **относительно рабочей директории**: `keys.vault`, `config.json`,
 `.env`, `proxies.txt`, `auth_cache.bin`, `wallet_meta.json`, `tasks.json`,
 `scatter_tasks.json`, `runs_history.json`, `proxy_latency.json`,
-`disperse_contracts.json`, `results/`, `logs/`. Так задумано и совпадает с
+`disperse_contracts.json`, `calendar_feed.json`, `results/`, `logs/` — плюс
+зашифрованные хранилища, которые создают страницы Settings: `opensea_keys.vault`
+(ключи OpenSea API) и `notify.vault` (Discord webhook). Единственное
+намеренное исключение — `minter.db`: он живёт рядом с исполняемым файлом,
+unit прикрепляет его назад через `MINTER_DB_PATH` —
+см. [minter-server.service](minter-server.service). Так задумано и совпадает с
 `minter_core::export`, который пишет в голый `results/`. Задайте `WorkingDirectory`
 в unit-файле соответственно — см. [minter-server.service](minter-server.service).
 
@@ -473,8 +484,10 @@ QUIET=1 / DEBUG=1               # пробрасываются в minter-core
 /srv/minter/            minter:minter 0700   <- WorkingDirectory, он же каталог данных
   src/                  <- скопированная эта директория
   bin/minter-server     <- из src/target/release/
-  keys.vault            0600
-  config.json           0600   Alchemy-ключ, ключ OpenSea API и креды прокси В ОТКРЫТОМ ВИДЕ
+  keys.vault  opensea_keys.vault  notify.vault   0600
+  config.json           0600   Alchemy-ключ и креды прокси В ОТКРЫТОМ ВИДЕ; ключи
+                               OpenSea API лежат зашифрованными в opensea_keys.vault
+  minter.db                    история MARKET — unit закрепляет через MINTER_DB_PATH
   .env  proxies.txt  auth_cache.bin  wallet_meta.json  tasks.json  runs_history.json
   results/  logs/       0700
 /run/minter/uploads/    tmpfs 0700, создаётся и стирается systemd
@@ -501,8 +514,10 @@ Unit-файл называется `minter-server.service`, поэтому и с
 исходников — и только по каналу, которому доверили бы приватный ключ:
 
 ```bash
-scp keys.vault config.json .env proxies.txt minter@your.server:/srv/minter/
-ssh minter@your.server 'chmod 600 /srv/minter/keys.vault /srv/minter/config.json
+scp keys.vault opensea_keys.vault notify.vault config.json .env proxies.txt \
+    minter@your.server:/srv/minter/
+ssh minter@your.server 'chmod 600 /srv/minter/keys.vault /srv/minter/opensea_keys.vault
+                        /srv/minter/notify.vault /srv/minter/config.json
                         /srv/minter/.env /srv/minter/proxies.txt'
 ```
 
@@ -529,7 +544,7 @@ ssh -N -T -o ExitOnForwardFailure=yes \
 **С телефона** — Tailscale Serve, не публичный bind. Процесс остаётся на
 loopback, tailnet видит его по HTTPS. Правило loopback то же: `tailscale serve`
 проксирует на `127.0.0.1:7777` с того же хоста, поэтому добавьте имя tailnet-хоста
-в `MINTER_ALLOWED_HOSTS`. `tailscale funnel` не включать.
+с портом (`host:port`) в `MINTER_ALLOWED_HOSTS`. `tailscale funnel` не включать.
 
 Обрыв туннеля или Tailscale **не** прерывает идущий минт — работа команд отвязана
 от соединения. Но останавливается activity heartbeat UI, поэтому таймер idle-lock
@@ -579,7 +594,7 @@ loopback, tailnet видит его по HTTPS. Правило loopback то ж�
 браузере — локально туннель не нужен.
 
 ```bash
-cd cli-minter && cargo run          # http://127.0.0.1:7777
+cargo run --release                  # из корня дерева; http://127.0.0.1:7777
 ```
 
 С открытыми devtools (F12):

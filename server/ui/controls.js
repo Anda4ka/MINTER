@@ -106,7 +106,7 @@
   const hoverTarget = (el) => el.closest?.("[title]");
   const pinnedTarget = (el) => el.closest?.("[data-tip]");
 
-  document.addEventListener("pointerover", (e) => {
+  function onTipOver(e) {
     if (e.pointerType === "touch") return;
     const pinned = pinnedTarget(e.target);
     if (pinned) {
@@ -120,9 +120,9 @@
     el.dataset.tip = title;
     el.removeAttribute("title");
     showTip(el);
-  }, true);
+  }
 
-  document.addEventListener("pointerout", (e) => {
+  function onTipOut(e) {
     if (e.pointerType === "touch") return;
     const pinned = pinnedTarget(e.target);
     if (pinned) {
@@ -131,26 +131,45 @@
     }
     const el = pinnedTarget(e.relatedTarget) || e.target.closest?.("[data-tip]");
     if (el) hideTip(el);
-  }, true);
+  }
 
-  document.addEventListener(
-    "focusin",
-    (e) => {
-      const pinned = pinnedTarget(e.target);
-      if (pinned) showTip(pinned);
-    },
-    true
-  );
-  document.addEventListener(
-    "focusout",
-    (e) => {
-      const pinned = pinnedTarget(e.target);
-      if (pinned) hideTip(pinned);
-    },
-    true
-  );
+  function onTipFocusIn(e) {
+    const pinned = pinnedTarget(e.target);
+    if (pinned) showTip(pinned);
+  }
 
-  window.addEventListener("scroll", () => tip?.classList.remove("is-visible"), true);
+  function onTipFocusOut(e) {
+    const pinned = pinnedTarget(e.target);
+    if (pinned) hideTip(pinned);
+  }
+
+  function onTipScroll() {
+    tip?.classList.remove("is-visible");
+  }
+
+  document.addEventListener("pointerover", onTipOver, true);
+  document.addEventListener("pointerout", onTipOut, true);
+  document.addEventListener("focusin", onTipFocusIn, true);
+  document.addEventListener("focusout", onTipFocusOut, true);
+  window.addEventListener("scroll", onTipScroll, true);
+
+  function removeTipListeners() {
+    document.removeEventListener("pointerover", onTipOver, true);
+    document.removeEventListener("pointerout", onTipOut, true);
+    document.removeEventListener("focusin", onTipFocusIn, true);
+    document.removeEventListener("focusout", onTipFocusOut, true);
+    window.removeEventListener("scroll", onTipScroll, true);
+  }
+
+  if (typeof window.addEventListener === "function") {
+    window.addEventListener(
+      "pagehide",
+      (e) => {
+        if (!e.persisted) removeTipListeners();
+      },
+      { once: true }
+    );
+  }
 
   /* expose for dynamically created sliders */
   window.MINTER_CONTROLS = { initRanges, reducedMotion };

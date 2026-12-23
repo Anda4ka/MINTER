@@ -13,9 +13,10 @@ Working end to end in a browser, on Linux, against a live drop.
 | | |
 |---|---|
 | Command layer | all 65 desktop commands ported and routed, plus the OS Buy stream, Flip Offer and Market (SQLite history) commands this tree adds |
-| Rust tests | 614 passing — `cargo test --workspace` (470 from `minter-core`, 144 here incl. market DB, gap detection, aggregation, retention and integration suites) |
-| Shim contract | 16 passing against a live server — `node tests/shim_contract.mjs` |
-| Lint | `cargo clippy --all-targets -- -D warnings` clean |
+| Rust tests | 638 passing — `cargo test --workspace` (495 from `minter-core`, 143 here incl. market DB, gap detection, aggregation, retention and integration suites) |
+| Shim contract | 20 passing, no server needed — `node tests/shim_contract.mjs`; +2 live checks against a running server with `LIVE=1` |
+| Chart ingest | `node tests/chart_ingest.mjs` — drives the real `ui/os-terminal-chart.js` data path |
+| Lint | `cargo clippy --workspace --all-targets -- -D warnings` clean |
 | HTTP surface | verified with curl: dispatch, envelopes, CSP, `Host` check, `X-Minter` check, non-loopback refusal, upload + token resolution, typed-path refusal, SSE headers + keepalive |
 | Browser, operator-driven | verified — see below |
 | Linux build | verified — no OpenSSL, no GUI libraries |
@@ -29,7 +30,7 @@ and persistence, phase resolution and the barrier (`Phase opens in 18h…`), liv
 a tab close.
 
 Note `--workspace`: this tree's root is itself a package, so a bare `cargo test`
-skips `minter-core` and its 470 tests.
+skips `minter-core` and its 495 tests.
 
 ## What is left
 
@@ -51,14 +52,16 @@ Roughly in the order that de-risks the most:
       rate limits will show up.
 
 `tests/shim_contract.mjs` loads `assets/tauri-shim.js` into a stub DOM and drives
-it against a running server: the three globals `app.js` destructures, camelCase
+it: the three globals `app.js` destructures, camelCase
 arguments, error unwrapping, both picker-dismissal paths, the
 pick → upload → token → `read_text_file` round trip, and event delivery
-including malformed frames and throwing listeners. Run it with the server up:
+including malformed frames and throwing listeners. The unit section runs
+standalone; the live checks opt in with `LIVE=1`:
 
 ```bash
-cargo run &                       # or point BASE= at a running instance
-BASE=http://127.0.0.1:7777 node tests/shim_contract.mjs
+node tests/shim_contract.mjs                                    # units, no server needed
+BASE=http://127.0.0.1:7777 LIVE=1 node tests/shim_contract.mjs  # + live checks
+node tests/chart_ingest.mjs                                     # chart data path
 ```
 
 That covers the shim's logic, but **not** the browser itself — script ordering,
@@ -118,7 +121,7 @@ not have. They came out of running real drops:
   addresses costs more this way, because paying a fresh account from inside a
   contract is charged 25 000 gas that a plain transaction is not.
 - **OS Buy stream.** A dedicated page that polls OpenSea listings about every
-  400 ms, shows sales and offers in the activity column, and buys only from the
+  2 s, shows sales and offers in the activity column, and buys only from the
   pinned buyer wallet. See [OS Buy and Flip Offer](#os-buy-and-flip-offer).
 - **Flip Offer.** After a mint, dump NFTs into that collection's bid — one
   slug at a time, one Seaport approve per contract, click the tokens you want.
@@ -145,12 +148,13 @@ directory** — `E:\Bot\zaebalsa\minter-server.exe` and `E:\Bot\zaebalsa\minter.
 overrides it (tests, deployments). A corrupt DB is renamed to
 `minter.db.corrupt-<ts>` and recreated; user history is never deleted silently.
 
-Schema (migrations via `PRAGMA user_version`, v1): `collections`,
+Schema (migrations via `PRAGMA user_version`, v3): `collections`,
 `market_events` (raw normalized events stored **once**, deterministic
 `event_key` UNIQUE — replays and reconnect overlaps insert nothing),
 `floor_points` (per-timestamp, per-source), `listing_snapshots` (only when the
 count changes or every ≥30 s), `offer_snapshots`, `sync_state` (per stream:
-events/floor/stats/offers/orderbook). Retention prunes raw data older than
+events/floor/offers/orderbook/listings), `coverage_marks` (hourly buckets of
+covered history). Retention prunes raw data older than
 **180 days** at startup and then at most once per 24 h — never on the poll
 path.
 
@@ -165,14 +169,16 @@ reconstructed — a snapshot series accrues from first observation (no fake
 data). The daemon pauses network work whenever the buy semaphore is occupied,
 so backfill can never starve a purchase.
 
-The UI asks one command, `market_chart_data` (`slug`, `timeframe`, optional
-`after` for incremental merges): collection info, floor history, candles,
-sale points (with execution `side` + rolling-median outlier flags), derived
-Mid series, RSI(14), listings/offer history, the current aggregated order
-book (asks red / bids green, with cumulative depth), recent activity and
-coverage/sync metadata. Timeframes (1m/5m/15m/1h/1d) are pure bucket sizes
-over the same raw data — switching never re-fetches history. The chart's
-autoscale pool excludes strong outliers and can never go below zero.
+The UI asks one command, `market_chart_data` (`slug`, `timeframe`, independent
+`after` / `afterFloor` cursors for incremental merges): collection info, floor
+history, candles, sale points (with execution `side` + rolling-median outlier
+flags), derived Mid series, RSI(14), listings/offer history, the current
+aggregated order book (asks red / bids green, with cumulative depth), recent
+activity and coverage/sync metadata. Opening a collection also calls
+`market_watch`, which hands the slug to the sync daemon. Timeframes
+(1m/5m/15m/1h/1d) are pure bucket sizes over the same raw data — switching
+never re-fetches history. The chart's autoscale pool excludes strong outliers
+and can never go below zero.
 
 ## OS Buy and Flip Offer
 
@@ -196,7 +202,7 @@ Pin one vault wallet with ★. That address is the only one allowed to buy —
 `buy_os_listing` refuses any other. Change clears the pin.
 
 - Enter the collection slug and a max ETH, then Scan. Live keeps the book
-  fresh (~400 ms) while the page is open.
+  fresh (~2 s) while the page is open.
 - The board is the cheapest listings. `NEW` / `CHG` mark a listing that just
   appeared or moved; `SOLD` is only a real sale event with a price, never a
   row that dropped out of the top 50.
@@ -208,8 +214,8 @@ Pin one vault wallet with ★. That address is the only one allowed to buy —
   fulfiller is the pinned buyer. MintBusyGuard still holds: one money path at
   a time.
 
-NFT thumbs load from `seadn.io` / `openseauserdata.com`; the CSP `img-src`
-allows those hosts and nothing else remote.
+NFT thumbs load from `seadn.io` / `openseauserdata.com` / `static.opensea.io`;
+the CSP `img-src` allows those hosts and nothing else remote.
 
 ### Flip Offer
 
@@ -284,15 +290,15 @@ sudo apt install -y build-essential pkg-config cmake perl git curl
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y   # needs 1.85+ (edition 2024)
 
 # NOT needed: libwebkit2gtk-4.1-dev, libgtk-3-dev, libsoup-3.0-dev, libssl-dev.
-# minter-server depends on neither Tauri nor OpenSSL. Verify:
-cd cli-minter
+# minter-server depends on neither Tauri nor OpenSSL. Verify from the tree root:
 cargo tree | grep -iE 'tauri|rfd|gtk|webkit|soup|native-tls' || echo clean
 
 cargo build --release -j 2       # -j 2 on a 7 GB box; the default OOMs
 ```
 
-Nothing else needs to be on the box — no MINTER checkout, no Node (that is only for
-`tests/shim_contract.mjs`), no GUI libraries, no OpenSSL. TLS is rustls only;
+Nothing else needs to be on the box — no MINTER checkout, no Node (that is only
+for the JS contract tests, `tests/shim_contract.mjs` and
+`tests/chart_ingest.mjs`), no GUI libraries, no OpenSSL. TLS is rustls only;
 confirm with `ldd target/release/minter-server | grep -i ssl` finding nothing.
 
 ## Running
@@ -302,7 +308,8 @@ MINTER_BIND=127.0.0.1:7777      # default; refuses to start on a non-loopback bi
                                 #   unless MINTER_TOKEN is also set
 MINTER_UPLOAD_DIR=/run/minter/uploads
 MINTER_TOKEN=...                # optional shared secret; then open /?t=<token> once
-MINTER_ALLOWED_HOSTS=...        # extra Host values; required behind Tailscale Serve
+MINTER_ALLOWED_HOSTS=host:port  # entries MUST be host:port (the Host header
+                                #   carries the port); required behind Tailscale Serve
 MINTER_UI_DIR=...               # optional, serve the UI from disk instead of the embedded copy
 QUIET=1 / DEBUG=1               # passed through to minter-core
 ```
@@ -310,9 +317,14 @@ QUIET=1 / DEBUG=1               # passed through to minter-core
 All data files are **relative to the working directory**: `keys.vault`, `config.json`,
 `.env`, `proxies.txt`, `auth_cache.bin`, `wallet_meta.json`, `tasks.json`,
 `scatter_tasks.json`, `runs_history.json`, `proxy_latency.json`,
-`disperse_contracts.json`, `results/`, `logs/`. This is deliberate and matches
-`minter_core::export`, which writes to a bare `results/`. Set `WorkingDirectory` in the
-unit file accordingly — see [minter-server.service](minter-server.service).
+`disperse_contracts.json`, `calendar_feed.json`, `results/`, `logs/` — plus the
+encrypted stores the Settings pages create: `opensea_keys.vault` (OpenSea API
+keys) and `notify.vault` (Discord webhook). The one deliberate exception is
+`minter.db`, which lives next to the executable; the unit pins it back with
+`MINTER_DB_PATH` — see [minter-server.service](minter-server.service). The
+cwd-relative layout is deliberate and matches `minter_core::export`, which
+writes to a bare `results/`. Set `WorkingDirectory` in the unit file
+accordingly — see [minter-server.service](minter-server.service).
 
 The vault password is **never** stored: unlock is interactive in the browser and the keys
 live only in RAM. A restart always drops back to the locked state.
@@ -326,8 +338,10 @@ directory:
 /srv/minter/            minter:minter 0700   <- WorkingDirectory, and the data dir
   src/                  <- this directory, copied
   bin/minter-server     <- from src/target/release/
-  keys.vault            0600
-  config.json           0600   Alchemy key, OpenSea API key, and proxy creds in cleartext
+  keys.vault  opensea_keys.vault  notify.vault   0600
+  config.json           0600   Alchemy key and proxy creds in cleartext; OpenSea
+                               API keys live encrypted in opensea_keys.vault
+  minter.db                    MARKET history — the unit pins MINTER_DB_PATH here
   .env  proxies.txt  auth_cache.bin  wallet_meta.json  tasks.json  runs_history.json
   results/  logs/       0700
 /run/minter/uploads/    tmpfs 0700, created and wiped by systemd
@@ -353,8 +367,10 @@ Move the operator data over separately, into the working directory rather than
 the source copy, and only over a channel you would trust with a private key:
 
 ```bash
-scp keys.vault config.json .env proxies.txt minter@your.server:/srv/minter/
-ssh minter@your.server 'chmod 600 /srv/minter/keys.vault /srv/minter/config.json
+scp keys.vault opensea_keys.vault notify.vault config.json .env proxies.txt \
+    minter@your.server:/srv/minter/
+ssh minter@your.server 'chmod 600 /srv/minter/keys.vault /srv/minter/opensea_keys.vault
+                        /srv/minter/notify.vault /srv/minter/config.json
                         /srv/minter/.env /srv/minter/proxies.txt'
 ```
 
@@ -381,7 +397,8 @@ needed for WebAudio and the rest of the shim.
 **From a phone** use Tailscale Serve, not a public bind. The process stays on
 loopback; only the tailnet sees it, over HTTPS. The same loopback-only rule
 applies: `tailscale serve` proxies to `127.0.0.1:7777` from the same host, so
-add the tailnet hostname to `MINTER_ALLOWED_HOSTS`. Never `tailscale funnel`.
+add the tailnet hostname with its port (`host:port`) to `MINTER_ALLOWED_HOSTS`.
+Never `tailscale funnel`.
 
 Dropping the tunnel or the Tailscale link does **not** abort a running mint —
 command work is detached from the connection. It does stop the UI's activity
@@ -427,7 +444,7 @@ that need a human, in order of what they would catch.
 browser — no tunnel needed locally.
 
 ```bash
-cd cli-minter && cargo run --release        # http://127.0.0.1:7777
+cargo run --release                  # from the tree root; http://127.0.0.1:7777
 ```
 
 **Use `--release`.** The vault is PBKDF2-HMAC-SHA256 at 600k iterations; in a

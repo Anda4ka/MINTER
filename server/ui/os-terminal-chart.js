@@ -1238,10 +1238,12 @@
     }
   }
 
+  var drawUnbind = null;
+
   function bindDrawTool() {
     var pane = $("os-pane-main");
-    if (!pane || pane._ostDraw) return;
-    pane._ostDraw = true;
+    if (!pane) return;
+    if (drawUnbind) drawUnbind();
     var toData = function (ev) {
       var rect = pane.getBoundingClientRect();
       var x = ev.clientX - rect.left;
@@ -1301,6 +1303,22 @@
     pane.addEventListener("mousedown", onDown);
     pane.addEventListener("mousemove", onMove);
     window.addEventListener("mouseup", onUp);
+    drawUnbind = function () {
+      pane.removeEventListener("mousedown", onDown);
+      pane.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+      drawUnbind = null;
+    };
+  }
+
+  if (typeof window.addEventListener === "function") {
+    window.addEventListener(
+      "pagehide",
+      function (e) {
+        if (!e.persisted && drawUnbind) drawUnbind();
+      },
+      { once: true }
+    );
   }
 
   // ----- crosshair legend --------------------------------------------------
@@ -1357,7 +1375,7 @@
         if (di >= 0 && di < lastDepth.aN.length) {
           var a = lastDepth.aN[di], av = lastDepth.aV[di];
           var bd = lastDepth.bN[di], bv = lastDepth.bV[di];
-          var sym = book.asks[0] && book.asks[0].currency ? " " + book.asks[0].currency : "";
+          var sym = book.asks[0] && book.asks[0].currency ? " " + esc(book.asks[0].currency) : "";
           if (a || bd) {
             parts.push(
               '<span class="lg-depth">' +

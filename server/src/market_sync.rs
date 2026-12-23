@@ -428,9 +428,17 @@ async fn step(state: &AppState, slug: &str, now: i64, tick: u64) {
         let after = live_after(now, horizon);
         match fetch_collection_activity_since(&rest, slug, after, LIVE_SYNC_MAX_PAGES).await {
             Ok(report) => {
-                store_live_events(&db, slug, now, after, horizon, &report);
-                book.events_at = now;
-                book.last_error = None;
+                match store_live_events(&db, slug, now, after, horizon, &report) {
+                    Ok(()) => {
+                        book.events_at = now;
+                        book.last_error = None;
+                    }
+                    Err(e) => {
+                        // Вставка не удалась — горизонт и метка покрытия не сдвигаются,
+                        // сегмент остаётся Open, следующий тик повторит fetch.
+                        book.last_error = Some(format!("events: {e:#}"));
+                    }
+                }
             }
             Err(e) => {
                 let _ = db.note_sync_attempt(slug, "events", now);
@@ -944,9 +952,10 @@ fn store_live_events(
     after: i64,
     prev_horizon: i64,
     report: &minter_core::os_market::OsActivitySyncReport,
-) {
+) -> rusqlite::Result<()> {
     let events: Vec<MarketEventRow> = report.rows.iter().map(activity_to_event).collect();
-    let _ = db.insert_events(slug, &events);
+    db.insert_events(slug, &events)?;
+
     let new_horizon =
         live_coverage_horizon(after, prev_horizon, report.oldest, report.complete, now);
     let _ = db.set_sync_state(slug, "events", now, new_horizon);
@@ -954,6 +963,7 @@ fn store_live_events(
     // still counts as covered from this moment on. Data completeness is the
     // horizon's job — the mark only says the poller is alive.
     let _ = db.mark_coverage(slug, now);
+    Ok(())
 }
 
 fn align_hour(t: i64) -> i64 {
@@ -1527,7 +1537,7 @@ mod tests {
             oldest,
             complete: false,
         };
-        store_live_events(&db, slug, now, after, horizon, &report);
+        let _ = store_live_events(&db, slug, now, after, horizon, &report);
 
         let stored = db.events(slug, &["sale"], 0, i64::MAX, 1000).unwrap();
         assert_eq!(stored.len(), 45, "the partial tape is kept");
@@ -1539,7 +1549,7 @@ mod tests {
         );
         assert_eq!(s.last_success_at, now);
         // And the full-fetch contrast: complete ⇒ horizon = now.
-        store_live_events(
+        let _ = store_live_events(
             &db,
             slug,
             now + 15,
@@ -1605,7 +1615,7 @@ mod tests {
         let after = live_after(now, horizon0);
         let got: Vec<OsActivityRow> = rows[20..].to_vec();
         let oldest = got.iter().map(|r| r.at).min();
-        store_live_events(
+        let _ = store_live_events(
             &db,
             slug,
             now,
@@ -1628,7 +1638,7 @@ mod tests {
         // Pass 2 pages from the frontier and reaches the cursor ⇒ complete.
         let after2 = live_after(now + 15, h1);
         let remaining: Vec<OsActivityRow> = rows[..20].to_vec();
-        store_live_events(
+        let _ = store_live_events(
             &db,
             slug,
             now + 15,

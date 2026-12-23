@@ -1,6 +1,6 @@
 [Unit]
 Description=MINTER headless operator console
-Documentation=file:///srv/minter/src/README.md
+Documentation=file:///srv/minter/src/README.md file:///srv/minter/src/README.ru.md
 After=network-online.target
 Wants=network-online.target
 # Tailscale Serve is a reverse proxy in tailscaled, not in this process.
@@ -35,9 +35,11 @@ RuntimeDirectoryMode=0700
 
 Environment=MINTER_BIND=127.0.0.1:7777
 Environment=MINTER_UPLOAD_DIR=/run/minter/uploads
-# Phone access is Tailscale Serve (see deploy/TAILSCALE.ru.md). Serve sends
-# Host as the MagicDNS name; list it here or the guard returns 421.
-# deploy/tailscale-serve.sh writes this file next to the operator data.
+# Phone access is Tailscale Serve (see the README, "Tunnel"). Serve sends
+# Host as the MagicDNS name; list it here or the guard returns 421. The entry
+# must be host:port — the Host header always carries the port.
+#Environment=MINTER_ALLOWED_HOSTS=your-box.tailnet-xxxx.ts.net:7777
+# Operator-created (not in the tree); loaded when present.
 EnvironmentFile=-/srv/minter/minter.env
 # Set only if you deliberately expose the port off loopback; the binary refuses
 # a non-loopback bind without it. Not required for Tailscale Serve.

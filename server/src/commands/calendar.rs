@@ -244,8 +244,9 @@ pub async fn scan(
 
     // Advisory pre-check so the common "WL check in flight" case errors
     // before spawning; the authoritative acquire stays inside scan_pass.
+    // Never touch `running` here: resetting it could clobber another scan's
+    // authoritative claim under the calendar_scan lock.
     if state.batch_limit.available_permits() == 0 {
-        state.calendar_scan.lock().running = false;
         return Err(String::from("A wallet check is already running — Stop it first"));
     }
 
@@ -255,6 +256,17 @@ pub async fn scan(
     });
 
     Ok(serde_json::json!({ "started": true }))
+}
+
+/// Persist the snapshot off-thread, joining both error layers (spawn + disk).
+///
+/// Save failures are surfaced, never swallowed: a snapshot that silently
+/// fails to land looks identical to one that was never scanned.
+async fn save_snapshot(snap: CalendarSnapshot, path: std::path::PathBuf) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || snap.save(&path))
+        .await
+        .map_err(|e| format!("calendar snapshot save task failed: {e}"))?
+        .map_err(|e| format!("calendar snapshot save failed: {e}"))
 }
 
 /// The detached pass. Owns the batch slot for its whole life (the shared
@@ -348,6 +360,7 @@ async fn scan_pass(
     let snapshot_file = snapshot_path(&state);
     let total = targets.len();
     let mut locked_mid_scan = false;
+    let mut last_save_error: Option<String> = None;
 
     for (i, drop) in targets.into_iter().enumerate() {
         if cancel.is_cancelled() {
@@ -479,22 +492,29 @@ async fn scan_pass(
         }
         snap.upsert(entry);
         // Persist after every slug so a cancelled or crashed pass keeps what
-        // it already learned.
+        // it already learned. A failed save must not kill the pass (later
+        // slugs still scan), but it is logged and reported at the end.
         let snap2 = snap.clone();
         let path2 = snapshot_file.clone();
-        let _ = tokio::task::spawn_blocking(move || snap2.save(&path2)).await;
+        if let Err(e) = save_snapshot(snap2, path2).await {
+            eprintln!("calendar scan: {e}");
+            last_save_error = Some(e);
+        }
     }
 
     snap.last_scan_at = now_i64();
     snap.interval_hours = interval_hours;
     let path = snapshot_file;
-    let _ = tokio::task::spawn_blocking(move || snap.save(&path)).await;
-    finish(if locked_mid_scan {
-        Some(String::from(
+    if let Err(e) = save_snapshot(snap, path).await {
+        eprintln!("calendar scan: {e}");
+        last_save_error = Some(e);
+    }
+    finish(match last_save_error {
+        Some(e) => Some(e),
+        None if locked_mid_scan => Some(String::from(
             "Vault was locked mid-scan — partial results kept on the board",
-        ))
-    } else {
-        None
+        )),
+        None => None,
     });
 }
 

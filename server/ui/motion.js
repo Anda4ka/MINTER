@@ -287,7 +287,19 @@ function shake(el) {
 }
 
 /* -------------------------------------------------------------------- init */
+let teardownInit = null;
+
 function init() {
+  if (teardownInit) return;
+  const cleanups = [];
+  const on = (target, type, fn, opts) => {
+    target.addEventListener(type, fn, opts);
+    cleanups.push(() => target.removeEventListener(type, fn, opts));
+  };
+  teardownInit = () => {
+    cleanups.splice(0).forEach((fn) => fn());
+    teardownInit = null;
+  };
   try {
     watchNumbers();
   } catch (e) {
@@ -313,15 +325,25 @@ function init() {
   // the page is display:none) and on resize.
   try {
     document.querySelectorAll(".nav-item[data-page]").forEach((btn) =>
-      btn.addEventListener("click", () => setTimeout(repositionAll, 90))
+      on(btn, "click", () => setTimeout(repositionAll, 90))
     );
     document.querySelectorAll("[data-goto]").forEach((btn) =>
-      btn.addEventListener("click", () => setTimeout(repositionAll, 90))
+      on(btn, "click", () => setTimeout(repositionAll, 90))
     );
-    window.addEventListener("resize", repositionAll);
+    on(window, "resize", repositionAll);
   } catch (e) {
     /* ignore */
   }
+}
+
+if (typeof window.addEventListener === "function") {
+  window.addEventListener(
+    "pagehide",
+    (e) => {
+      if (!e.persisted && teardownInit) teardownInit();
+    },
+    { once: true }
+  );
 }
 
 if (document.readyState === "loading") {

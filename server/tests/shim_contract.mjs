@@ -69,6 +69,10 @@ class MockXHR {
 globalThis.XMLHttpRequest = MockXHR;
 
 const realFetch = globalThis.fetch;
+// Capture the REAL web APIs before the mocks below clobber the globals, so the
+// LIVE section can still build a genuine multipart body (Node >= 18).
+const realFormData = globalThis.FormData;
+const realFile = globalThis.File;
 
 // Node 12 has no FormData/File/Blob/Response; the picker-upload tests only
 // need the shapes the shim touches (name, form.append, res.ok/json).
@@ -436,11 +440,10 @@ await check("shell open is intercepted locally, no XHR leaves the page", async (
     if (!canLive) {
       results.push(["SKIP", "live integration", "needs Node >= 18 (File/FormData/fetch)"]);
     } else {
-      globalThis.File = class File2 extends MockFile {}; // placeholder, replaced below
-      // Re-use the REAL web APIs if present (Node >= 18 ships them once we
-      // stop having overwritten them — restore in this scope only).
-      const RealFormData = globalThis.FormData;
-      const RealFile = globalThis.File;
+      // Re-use the REAL web APIs captured before the mocks were installed
+      // (Node >= 18 ships File/FormData; the globals above hold mocks).
+      const RealFormData = realFormData;
+      const RealFile = realFile;
       const liveFetch = (url, opts) =>
         realFetch(typeof url === "string" && url.startsWith("/") ? BASE + url : url, opts);
 
@@ -459,18 +462,48 @@ await check("shell open is intercepted locally, no XHR leaves the page", async (
         assert.equal(typeof s.wallet_count, "number");
       });
 
-      await check("LIVE: upload -> token -> read_text_file round-trips", async () => {
-        const form = new RealFormData();
-        form.append("files", new RealFile(["0xdeadbeef\n"], "keys.txt"), "keys.txt");
-        const res = await liveFetch("/api/upload", {
+      const liveInvoke = async (cmd, args) => {
+        const p = invoke(cmd, args);
+        const req = sent[sent.length - 1];
+        const r = await liveFetch(req.url, {
           method: "POST",
-          body: form,
-          headers: { "x-minter": "1" },
+          headers: { "content-type": "application/json", "x-minter": "1" },
+          body: req.body,
         });
-        const env = await res.json();
-        assert.ok(env.ok, env.error);
-        const text = await invoke("read_text_file", { token: env.data[0].token });
-        assert.equal(text, "0xdeadbeef\n");
+        req.respond(r.status, await r.text());
+        return p;
+      };
+
+      await check("LIVE: upload -> token -> read_text_file round-trips", async () => {
+        // Node's real FormData.append(blob) wraps the value via the GLOBAL
+        // File constructor; the mocks above replaced it, so swap the real
+        // web APIs in for the duration of the round-trip (the shim's own
+        // picker upload tests keep the mocks).
+        const saved = {
+          File: globalThis.File,
+          FormData: globalThis.FormData,
+          fetch: globalThis.fetch,
+        };
+        globalThis.File = realFile;
+        globalThis.FormData = realFormData;
+        globalThis.fetch = realFetch;
+        try {
+          const form = new RealFormData();
+          form.append("files", new RealFile(["0xdeadbeef\n"], "keys.txt"), "keys.txt");
+          const res = await liveFetch("/api/upload", {
+            method: "POST",
+            body: form,
+            headers: { "x-minter": "1" },
+          });
+          const env = await res.json();
+          assert.ok(env.ok, env.error);
+          const text = await liveInvoke("read_text_file", { token: env.data[0].token });
+          assert.equal(text, "0xdeadbeef\n");
+        } finally {
+          globalThis.File = saved.File;
+          globalThis.FormData = saved.FormData;
+          globalThis.fetch = saved.fetch;
+        }
       });
     }
   }

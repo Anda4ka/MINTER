@@ -45,7 +45,9 @@ pub async fn unlock(state: &Arc<AppState>, password: String) -> Result<usize, St
     // the encrypted store (import → verify → only then clear plaintext via
     // the atomic config save). Idempotent; on any error the config stays
     // untouched and the next unlock retries.
-    let _ = s.migrate_legacy_opensea_key();
+    if let Err(e) = s.migrate_legacy_opensea_key() {
+        eprintln!("vault: legacy OpenSea key migration failed: {e}");
+    }
     state.touch_activity();
     Ok(unlocked.1)
 }

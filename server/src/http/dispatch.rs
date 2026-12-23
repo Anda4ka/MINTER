@@ -36,10 +36,37 @@ macro_rules! j {
 const PICKER_MSG: &str = "File picking happens in the browser on the server build — \
                           the page should have intercepted this call. Reload the page.";
 
+/// Commands that are pure status / polling and do not represent operator
+/// presence. The UI auto-refreshes these; counting them as activity would
+/// keep the vault unlocked forever just because a page is left open. All
+/// other commands (unlock, save_settings, run_mint, sweep_eth, …) still
+/// reset the idle timer.
+const READ_ONLY_COMMANDS: &[&str] = &[
+    "mint_status", "mint_running", "get_status", "list_wallets",
+    "market_chart_data", "market_watch", "market_recent",
+    "security_status", "execution_status", "notify_status",
+    "get_settings", "wallet_balances", "list_proxies",
+    "opensea_keys_status", "opensea_key_health",
+    "list_drop_phases", "list_scatter_lists",
+    "calendar_scan_status", "calendar_get_feed",
+    "results_dir", "app_version", "explorer_tx_url",
+    "live_confirm_required", "should_warn_no_proxy",
+    "no_proxy_warn_message", "os_buy_results",
+    "flip_eth_usd", "flip_approval_status",
+    "custom_decode", "custom_adapt_run", "thirdweb_inspect",
+    "os_collection_info", "os_collection_sales", "os_collection_traits",
+    "os_chart_events", "os_collection_dashboard", "os_collection_activity",
+    "os_depth_bids",
+];
+
 pub async fn dispatch(st: Arc<AppState>, cmd: &str, v: Value) -> Result<Value, String> {
     // Every command touching the app counts as operator presence, so the idle
     // lock measures "nobody is driving this" rather than "no mint is running".
-    st.touch_activity();
+    // Read-only polling is excluded so a page left open does not keep the
+    // vault unlocked indefinitely.
+    if !READ_ONLY_COMMANDS.contains(&cmd) {
+        st.touch_activity();
+    }
     let st = &st;
 
     match cmd {
