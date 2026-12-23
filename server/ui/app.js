@@ -95,8 +95,7 @@ if (typeof window.addEventListener === "function") {
           /* best-effort teardown */
         }
       }
-    },
-    { once: true }
+    }
   );
 }
 

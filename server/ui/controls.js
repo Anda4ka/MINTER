@@ -166,8 +166,7 @@
       "pagehide",
       (e) => {
         if (!e.persisted) removeTipListeners();
-      },
-      { once: true }
+      }
     );
   }
 

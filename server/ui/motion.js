@@ -341,8 +341,7 @@ if (typeof window.addEventListener === "function") {
     "pagehide",
     (e) => {
       if (!e.persisted && teardownInit) teardownInit();
-    },
-    { once: true }
+    }
   );
 }
 

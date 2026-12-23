@@ -360,7 +360,7 @@ Shape 360, ApeChain 33139, Monad 143, MegaETH 4326, Robinhood 4663, Ink 57073, A
   закреплённый buyer. MintBusyGuard по-прежнему один: один денежный путь на
   процесс.
 
-Картинки NFT грузятся с `seadn.io` / `openseauserdata.com` /
+Картинки NFT грузятся с `*.seadn.io` / `openseauserdata.com` /
 `static.opensea.io`; CSP `img-src` пускает только эти хосты из внешних.
 
 ### Flip Offer

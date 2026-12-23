@@ -214,7 +214,7 @@ Pin one vault wallet with ★. That address is the only one allowed to buy —
   fulfiller is the pinned buyer. MintBusyGuard still holds: one money path at
   a time.
 
-NFT thumbs load from `seadn.io` / `openseauserdata.com` / `static.opensea.io`;
+NFT thumbs load from `*.seadn.io` / `openseauserdata.com` / `static.opensea.io`;
 the CSP `img-src` allows those hosts and nothing else remote.
 
 ### Flip Offer

@@ -1316,8 +1316,7 @@
       "pagehide",
       function (e) {
         if (!e.persisted && drawUnbind) drawUnbind();
-      },
-      { once: true }
+      }
     );
   }
 

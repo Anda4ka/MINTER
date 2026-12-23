@@ -53,7 +53,7 @@ const READ_ONLY_COMMANDS: &[&str] = &[
     "live_confirm_required", "should_warn_no_proxy",
     "no_proxy_warn_message", "os_buy_results",
     "flip_eth_usd", "flip_approval_status",
-    "custom_decode", "custom_adapt_run", "thirdweb_inspect",
+    "custom_decode", "thirdweb_inspect",
     "os_collection_info", "os_collection_sales", "os_collection_traits",
     "os_chart_events", "os_collection_dashboard", "os_collection_activity",
     "os_depth_bids",

@@ -373,8 +373,42 @@ async fn save_dedupe(path: &std::path::Path, dedupe: &DedupeState) {
     let path = path.to_path_buf();
     match serde_json::to_string_pretty(dedupe) {
         Ok(json) => {
-            let _ = tokio::task::spawn_blocking(move || std::fs::write(&path, json)).await;
+            let res = tokio::task::spawn_blocking(move || atomic_write(&path, json)).await;
+            match res {
+                Ok(Ok(())) => {}
+                Ok(Err(e)) => eprintln!("calendar: dedupe write failed: {e}"),
+                Err(e) => eprintln!("calendar: dedupe write task failed: {e}"),
+            }
         }
         Err(e) => eprintln!("calendar: dedupe serialize failed: {e}"),
     }
+}
+
+/// temp file + fsync + rename, so a crash mid-write never leaves a truncated
+/// `calendar_dedupe.json` (a truncated file would re-fire every reminder).
+fn atomic_write(path: &std::path::Path, data: String) -> std::io::Result<()> {
+    use std::io::Write as _;
+    let mut tmp = path.to_path_buf();
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "calendar_dedupe.json".into());
+    tmp.set_file_name(format!(
+        "{name}.tmp.{}.{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    ));
+    let result = (|| {
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(data.as_bytes())?;
+        f.sync_all()?;
+        std::fs::rename(&tmp, path)
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
 }

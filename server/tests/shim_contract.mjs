@@ -463,8 +463,12 @@ await check("shell open is intercepted locally, no XHR leaves the page", async (
       });
 
       const liveInvoke = async (cmd, args) => {
+        const idx = sent.length;
         const p = invoke(cmd, args);
-        const req = sent[sent.length - 1];
+        const req = sent[idx];
+        if (sent.length !== idx + 1 || !req) {
+          throw new Error(`liveInvoke(${cmd}): expected one XHR, got ${sent.length - idx}`);
+        }
         const r = await liveFetch(req.url, {
           method: "POST",
           headers: { "content-type": "application/json", "x-minter": "1" },
