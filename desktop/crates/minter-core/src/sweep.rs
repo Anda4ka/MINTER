@@ -540,6 +540,52 @@ pub fn fmt_eth(wei: U256) -> String {
     format!("{}.{:06}", whole, micros)
 }
 
+async fn sweep_eth_l1_fee_reserve(rpc: &RpcClient, chain_id: u64) -> Result<U256> {
+    if !matches!(chain_id, 10 | 8453 | 81457 | 7777777 | 360) {
+        return Ok(U256::ZERO);
+    }
+
+    let oracle = Address::new([
+        0x42, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x0f,
+    ]);
+    // Overestimate the size of a native transfer with nonzero, nonrepeating bytes.
+    let mut data = function_selector("getL1Fee(bytes)").to_vec();
+    data.extend(encode_u256(U256::from(32)));
+    data.extend(encode_u256(U256::from(160)));
+    data.extend(1u8..=160);
+    let quote = rpc.eth_call(&Address::ZERO, &oracle, &data.into()).await?;
+    // Leave room for changes in the L1 base fee before inclusion.
+    Ok(decode_u256(&quote)?.saturating_mul(U256::from(2)))
+}
+
+async fn prepare_sweep_eth_transfer(
+    rpc: &RpcClient,
+    from: &Address,
+    to: &Address,
+    balance: U256,
+    gas_limit: u64,
+    fee_reserve: U256,
+) -> Result<U256> {
+    let value = balance
+        .checked_sub(fee_reserve)
+        .filter(|value| !value.is_zero())
+        .with_context(|| {
+            format!(
+                "insufficient balance for gas and L1 fee reserve (have {} ETH, need more than {} ETH)",
+                fmt_eth(balance),
+                fmt_eth(fee_reserve)
+            )
+        })?;
+    let estimate = rpc
+        .estimate_gas(from, to, value, &Bytes::new())
+        .await
+        .context("estimate transfer gas")?;
+    if estimate > gas_limit {
+        bail!("estimated transfer gas {estimate} exceeds gas limit {gas_limit}");
+    }
+    Ok(value)
+}
+
 pub async fn run_sweep_eth(
     signers: &[Signer],
     rpc: &RpcClient,
@@ -578,7 +624,9 @@ pub async fn run_sweep_eth(
             50000u64
         }
     };
-    let gas_cost = max_fee * U256::from(gas_limit);
+    let fee_reserve = sweep_eth_l1_fee_reserve(rpc, chain_id)
+        .await
+        .map(|l1_fee| (max_fee * U256::from(gas_limit)).saturating_add(l1_fee));
 
     crate::rlog!("\nETH Sweep Summary:");
     crate::rlog!("  Destination: {:?}", config.destination);
@@ -624,20 +672,38 @@ pub async fn run_sweep_eth(
 
         crate::rlog!("  Balance: {} ETH", fmt_eth(balance));
 
-        if balance <= gas_cost {
-            crate::rlog!(
-                "  Skipping: balance {} <= gas cost {} ETH",
-                fmt_eth(balance),
-                fmt_eth(gas_cost)
-            );
-            continue;
-        }
-
-        let transfer_amount = balance - gas_cost;
+        let transfer = match &fee_reserve {
+            Ok(reserve) => {
+                prepare_sweep_eth_transfer(
+                    rpc,
+                    &addr,
+                    &config.destination,
+                    balance,
+                    gas_limit,
+                    *reserve,
+                )
+                .await
+            }
+            Err(e) => Err(anyhow::anyhow!("estimate L1 data fee: {e:#}")),
+        };
+        let transfer_amount = match transfer {
+            Ok(value) => value,
+            Err(e) => {
+                crate::rlog!("  Transfer preflight failed: {e:#}");
+                results.push(MintResult {
+                    address: addr,
+                    tx_hash: None,
+                    status: WalletStatus::Failed,
+                    gas_used: None,
+                    block_number: None,
+                    error: Some(format!("{e:#}")),
+                });
+                continue;
+            }
+        };
         crate::rlog!(
-            "  Transfer: {} ETH (minus gas {} ETH)",
-            fmt_eth(transfer_amount),
-            fmt_eth(gas_cost)
+            "  Transfer: {} ETH (after fee reserve)",
+            fmt_eth(transfer_amount)
         );
 
         if config.dry_run {

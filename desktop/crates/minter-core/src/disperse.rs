@@ -4,6 +4,7 @@ use alloy_primitives::{Address, Bytes, U256};
 use anyhow::{bail, Context, Result};
 
 use crate::gas;
+use crate::nonce::{self, WalletNonce};
 use crate::rpc::RpcClient;
 use crate::sign::*;
 use crate::sweep::fmt_eth;
@@ -150,7 +151,12 @@ pub async fn run_disperse(
             .collect();
     }
 
-    let mut nonce = match rpc.nonce(&from_addr).await {
+    let mut wallet_nonce = nonce::lock(chain_id, from_addr, config.dry_run).await;
+    let mut nonce = match rpc
+        .nonce(&from_addr)
+        .await
+        .map(|n| wallet_nonce.next_nonce(n))
+    {
         Ok(n) => n,
         Err(e) => {
             return destinations
@@ -169,6 +175,7 @@ pub async fn run_disperse(
 
     let mut gas_limit = gas_limit;
     let mut results = Vec::with_capacity(destinations.len());
+    let mut remaining_balance = balance;
 
     for dest in destinations {
         if *dest == from_addr {
@@ -193,20 +200,11 @@ pub async fn run_disperse(
         );
 
         if config.dry_run {
-            // eth_call-style balance check is enough for dry path
-            if balance < config.amount + gas_cost_one {
-                results.push(MintResult {
-                    address: *dest,
-                    tx_hash: None,
-                    status: WalletStatus::Failed,
-                    gas_used: None,
-                    block_number: None,
-                    error: Some(format!(
-                        "insufficient balance for amount+gas (have {})",
-                        fmt_eth(balance)
-                    )),
-                });
-            } else {
+            let after_transfer = remaining_balance
+                .checked_sub(config.amount)
+                .and_then(|remaining| remaining.checked_sub(gas_cost_one));
+            if let Some(remaining) = after_transfer {
+                remaining_balance = remaining;
                 crate::rlog!("  DRY RUN OK");
                 results.push(MintResult {
                     address: *dest,
@@ -216,6 +214,18 @@ pub async fn run_disperse(
                     block_number: None,
                     error: None,
                 });
+            } else {
+                results.push(MintResult {
+                    address: *dest,
+                    tx_hash: None,
+                    status: WalletStatus::Failed,
+                    gas_used: None,
+                    block_number: None,
+                    error: Some(format!(
+                        "insufficient balance for amount+gas (remaining {})",
+                        fmt_eth(remaining_balance)
+                    )),
+                });
             }
             // still advance logical nonce for dry summary consistency
             nonce = nonce.saturating_add(1);
@@ -223,6 +233,7 @@ pub async fn run_disperse(
         }
 
         let mut send_result = try_send_native(
+            &mut wallet_nonce,
             from,
             rpc,
             chain_id,
@@ -250,6 +261,7 @@ pub async fn run_disperse(
                 );
                 gas_limit = bumped;
                 send_result = try_send_native(
+                    &mut wallet_nonce,
                     from,
                     rpc,
                     chain_id,
@@ -432,6 +444,7 @@ async fn resolve_native_transfer_gas(
 }
 
 async fn try_send_native(
+    wallet_nonce: &mut WalletNonce,
     from: &Signer,
     rpc: &RpcClient,
     chain_id: u64,
@@ -454,7 +467,7 @@ async fn try_send_native(
     };
     let (raw, _hash) =
         sign_transaction(from, &tx).map_err(|e| format!("sign: {e}"))?;
-    rpc.race_send(&raw)
+    wallet_nonce.broadcast(rpc, nonce, &raw)
         .await
         .map_err(|e| e.to_string())
 }

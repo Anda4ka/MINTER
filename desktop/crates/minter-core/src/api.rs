@@ -1261,10 +1261,7 @@ impl Session {
         if destinations.is_empty() {
             bail!("Select at least one destination wallet (not the source)");
         }
-        let amount = amount::eth_to_wei(amount_eth.trim()).context("invalid amount ETH")?;
-        if amount.is_zero() {
-            bail!("Amount must be greater than 0");
-        }
+        let amount = parse_disperse_amount(amount_eth)?;
         let rpc = self.rpc_client_for_chain(chain)?;
         if let Some(expected) = Self::expected_chain_id(chain) {
             let actual = rpc.chain_id().await.unwrap_or(0);
@@ -1292,6 +1289,14 @@ impl Session {
         cache.clear()?;
         Ok(format!("Cleared auth cache ({n} token(s))"))
     }
+}
+
+fn parse_disperse_amount(amount_eth: &str) -> Result<U256> {
+    let amount = amount::eth_to_wei(&amount_eth.replace(',', ".")).context("invalid amount ETH")?;
+    if amount.is_zero() {
+        bail!("Amount must be greater than 0");
+    }
+    Ok(amount)
 }
 
 /// Serializable sweep/mint row for desktop UI.
@@ -1966,6 +1971,39 @@ mod tests {
     use std::sync::Mutex;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
+
+    #[test]
+    fn disperse_amount_accepts_either_decimal_separator() {
+        for input in ["0,5", "0.5", " +,5 "] {
+            assert_eq!(
+                parse_disperse_amount(input).unwrap(),
+                U256::from(500_000_000_000_000_000u64)
+            );
+        }
+        assert_eq!(
+            parse_disperse_amount("0,0000000000000000019").unwrap(),
+            U256::from(1u64)
+        );
+    }
+
+    #[test]
+    fn disperse_amount_rejects_invalid_or_zero_wei_amounts() {
+        for input in [
+            "",
+            " ",
+            "-0,5",
+            "0,5.1",
+            "0,,5",
+            "1,2,3",
+            "1e2",
+            ",",
+            "0,0",
+            ",0000000000000000001",
+            "115792089237316195423570985008687907853269984665640564039457,584007913129639936",
+        ] {
+            assert!(parse_disperse_amount(input).is_err(), "{input:?}");
+        }
+    }
 
     fn temp_session(tag: &str) -> (Session, PathBuf) {
         let dir = std::env::temp_dir().join(format!("minter-probe-{tag}-{}", std::process::id()));
