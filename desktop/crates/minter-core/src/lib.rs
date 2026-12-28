@@ -6,6 +6,7 @@ pub mod abi;
 pub mod amount;
 pub mod api;
 pub mod auth_cache;
+pub mod autodetect;
 pub mod export;
 mod budget;
 pub mod gas;

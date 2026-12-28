@@ -2,6 +2,7 @@ use alloy_primitives::{Address, U256};
 use anyhow::{Context, Result};
 
 use crate::abi::*;
+use crate::autodetect::WALLET_PLACEHOLDER;
 use crate::gas;
 use crate::nonce;
 use crate::rpc::RpcClient;
@@ -52,12 +53,120 @@ pub async fn discover_functions(
     Ok(results)
 }
 
+/// Best-effort verified ABI from Blockscout-compatible explorers.
+async fn fetch_explorer_abi_functions(
+    explorer_base: &str,
+    address: &Address,
+) -> Vec<(String, String)> {
+    let url = format!(
+        "{}/api?module=contract&action=getabi&address={:?}",
+        explorer_base.trim_end_matches('/'),
+        address
+    );
+    let client = match reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(12))
+        .build()
+    {
+        Ok(c) => c,
+        Err(_) => return vec![],
+    };
+    let resp = match client.get(&url).send().await {
+        Ok(r) if r.status().is_success() => r,
+        _ => return vec![],
+    };
+    let data: serde_json::Value = match resp.json().await {
+        Ok(d) => d,
+        Err(_) => return vec![],
+    };
+    let result = data.get("result").and_then(|v| v.as_str()).unwrap_or("");
+    if result.is_empty() || result == "Contract source code not verified" {
+        return vec![];
+    }
+    let abi: Vec<serde_json::Value> = match serde_json::from_str(result) {
+        Ok(a) => a,
+        Err(_) => return vec![],
+    };
+    let mut out = Vec::new();
+    for item in abi {
+        if item.get("type").and_then(|t| t.as_str()) != Some("function") {
+            continue;
+        }
+        let name = match item.get("name").and_then(|n| n.as_str()) {
+            Some(n) if !n.is_empty() => n,
+            _ => continue,
+        };
+        let inputs = item
+            .get("inputs")
+            .and_then(|i| i.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|inp| inp.get("type").and_then(|t| t.as_str()).map(str::to_string))
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        let sig = format!("{name}({})", inputs.join(","));
+        out.push((sig, "explorer".to_string()));
+    }
+    out
+}
+
+/// Mint-like signatures from the verified explorer ABI of a contract or its
+/// proxy implementation.
+pub async fn explorer_abi(chain: &str, contract: &Address) -> Vec<String> {
+    let Some(base) = explorer_api_for_chain(Some(chain)) else {
+        return Vec::new();
+    };
+    fetch_explorer_abi_functions(base, contract)
+        .await
+        .into_iter()
+        .map(|(sig, _)| sig)
+        .collect()
+}
+
+fn explorer_api_for_chain(chain: Option<&str>) -> Option<&'static str> {
+    match chain.map(str::to_ascii_lowercase).as_deref() {
+        Some("robinhood" | "robinhood_chain" | "robinhood-chain") => {
+            Some("https://robinhoodchain.blockscout.com")
+        }
+        Some("base") => Some("https://base.blockscout.com"),
+        Some("ethereum" | "mainnet" | "eth") => Some("https://eth.blockscout.com"),
+        Some("optimism" | "op") => Some("https://optimism.blockscout.com"),
+        Some("arbitrum" | "arb") => Some("https://arbitrum.blockscout.com"),
+        Some("polygon" | "matic") => Some("https://polygon.blockscout.com"),
+        Some("zora") => Some("https://explorer.zora.energy"),
+        Some("blast") => Some("https://blast.blockscout.com"),
+        Some("shape") => Some("https://shapescan.xyz"),
+        Some("arc" | "arc_chain" | "arc-chain") => Some("https://explorer.arc.io"),
+        _ => None,
+    }
+}
+
+/// Calldata for one wallet: `{wallet}` params become its address.
+fn wallet_calldata(config: &RawMintConfig, addr: Address) -> Result<alloy_primitives::Bytes> {
+    let params: Vec<String> = config
+        .params
+        .iter()
+        .map(|p| {
+            if p.trim() == WALLET_PLACEHOLDER {
+                format!("{addr:?}")
+            } else {
+                p.clone()
+            }
+        })
+        .collect();
+    build_calldata(&config.function, &params)
+}
+
 pub async fn run_raw_mint(
     signers: &[Signer],
     rpc: &RpcClient,
     config: &RawMintConfig,
 ) -> Vec<MintResult> {
-    let calldata = match build_calldata(&config.function, &config.params) {
+    let calldatas: Result<Vec<_>> = signers
+        .iter()
+        .map(|s| wallet_calldata(config, s.address()))
+        .collect();
+    let calldatas = match calldatas {
         Ok(c) => c,
         Err(e) => {
             crate::rlog!("Failed to build calldata: {}", e);
@@ -117,10 +226,9 @@ pub async fn run_raw_mint(
     crate::rlog!("  Wallets:   {}", signers.len());
 
     let mut handles = Vec::new();
-    for signer in signers {
+    for (signer, calldata) in signers.iter().zip(calldatas) {
         let rpc = rpc.clone();
         let config = (*config).clone();
-        let calldata = calldata.clone();
         let chain_id = chain_id;
         let max_fee = max_fee;
         let max_priority_fee = max_priority_fee;
@@ -286,4 +394,24 @@ pub async fn run_raw_mint(
         }
     }
     results
+}
+
+#[cfg(test)]
+mod wallet_placeholder_tests {
+    use super::*;
+
+    #[test]
+    fn each_wallet_gets_its_own_address() {
+        let config = RawMintConfig {
+            contract: Address::ZERO,
+            function: "mint(address,uint256)".into(),
+            params: vec![WALLET_PLACEHOLDER.into(), "1".into()],
+            value: U256::ZERO,
+            gas: GasParams::default(),
+            dry_run: true,
+        };
+        let addr = Address::repeat_byte(7);
+        let data = wallet_calldata(&config, addr).unwrap();
+        assert_eq!(&data[16..36], addr.as_slice());
+    }
 }

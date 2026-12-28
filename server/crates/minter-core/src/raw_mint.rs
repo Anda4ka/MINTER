@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use alloy_primitives::{Address, U256};
 use anyhow::{Context, Result};
 
+use crate::autodetect::WALLET_PLACEHOLDER;
 use crate::abi::{
     EIP1967_IMPLEMENTATION_SLOT, KNOWN_MINT_SELECTORS, build_calldata, extract_selectors,
     is_mint_like_signature, lookup_4byte, parse_eip1167_implementation,
@@ -63,15 +64,26 @@ pub fn params_for_wallet(
     addr: Address,
 ) -> Result<Vec<String>> {
     let key = format!("{addr:?}").to_ascii_lowercase();
-    if !wallet_params.is_empty() {
-        return wallet_params.get(&key).cloned().ok_or_else(|| {
+    let params = if !wallet_params.is_empty() {
+        wallet_params.get(&key).cloned().ok_or_else(|| {
             anyhow::anyhow!("no per-wallet params/proof for {addr:?}")
-        });
-    }
-    if base.iter().any(|p| p.trim() == "{proof}") {
-        anyhow::bail!("params contain {{proof}} but no per-wallet proofs were loaded");
-    }
-    Ok(base.to_vec())
+        })?
+    } else {
+        if base.iter().any(|p| p.trim() == "{proof}") {
+            anyhow::bail!("params contain {{proof}} but no per-wallet proofs were loaded");
+        }
+        base.to_vec()
+    };
+    Ok(params
+        .into_iter()
+        .map(|p| {
+            if p.trim() == WALLET_PLACEHOLDER {
+                format!("{addr:?}")
+            } else {
+                p
+            }
+        })
+        .collect())
 }
 
 /// Per-wallet calldata for a raw-mint config. Shared by the legacy raw loop
@@ -164,6 +176,19 @@ async fn fetch_explorer_abi_functions(
         out.push((sig, "explorer".to_string()));
     }
     out
+}
+
+/// Mint-like signatures from the verified explorer ABI of a contract or its
+/// proxy implementation.
+pub async fn explorer_abi(chain: &str, contract: &Address) -> Vec<String> {
+    let Some(base) = explorer_api_for_chain(Some(chain)) else {
+        return Vec::new();
+    };
+    fetch_explorer_abi_functions(base, contract)
+        .await
+        .into_iter()
+        .map(|(sig, _)| sig)
+        .collect()
 }
 
 fn explorer_api_for_chain(chain: Option<&str>) -> Option<&'static str> {
@@ -956,6 +981,14 @@ mod wallet_params_tests {
         let map = normalize_wallet_params(raw);
         let p = params_for_wallet(&["x".into()], &map, addr).unwrap();
         assert_eq!(p[2], "[0xaa]");
+    }
+
+    #[test]
+    fn wallet_placeholder_resolves_per_wallet() {
+        let addr = Address::repeat_byte(3);
+        let base = vec!["{wallet}".to_string(), "1".to_string()];
+        let out = params_for_wallet(&base, &HashMap::new(), addr).unwrap();
+        assert_eq!(out, [format!("{addr:?}"), "1".into()]);
     }
 
     #[test]

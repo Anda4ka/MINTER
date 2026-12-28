@@ -12,7 +12,7 @@ Working end to end in a browser, on Linux, against a live drop.
 
 | | |
 |---|---|
-| Command layer | all 65 desktop commands ported and routed, plus the OS Buy stream, Flip Offer and Market (SQLite history) commands this tree adds |
+| Command layer | all 66 desktop commands ported and routed, plus the OS Buy stream, Flip Offer and Market (SQLite history) commands this tree adds |
 | Rust tests | 638 passing — `cargo test --workspace` (495 from `minter-core`, 143 here incl. market DB, gap detection, aggregation, retention and integration suites) |
 | Shim contract | 20 passing, no server needed — `node tests/shim_contract.mjs`; +2 live checks against a running server with `LIVE=1` |
 | Chart ingest | `node tests/chart_ingest.mjs` — drives the real `ui/os-terminal-chart.js` data path |

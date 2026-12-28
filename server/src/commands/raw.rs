@@ -187,6 +187,21 @@ pub async fn custom_adapt_run(
         .map_err(|e| e.to_string())
 }
 
+pub async fn detect_raw_mint(
+    state: &Arc<AppState>,
+    chain: String,
+    contract: String,
+    url: String,
+    quantity: u64,
+) -> Result<minter_core::autodetect::DetectReport, String> {
+    let _slot = net_slot(state).await?;
+    let session = state.session.lock().clone();
+    session
+        .detect_raw_mint(&chain, &contract, &url, quantity)
+        .await
+        .map_err(|e| e.to_string())
+}
+
 pub async fn discover_raw_functions(
     state: &Arc<AppState>,
     contract: String,

@@ -852,6 +852,13 @@
                         <button type="button" id="btn-raw-probe" class="ghost-btn" data-i18n="raw.probe">Probe</button>
                       </div>
                     </label>
+                    <label class="raw-field-full"><span data-i18n="raw.auto.url">Mint site URL (optional)</span>
+                      <div class="raw-contract-row">
+                        <input type="text" id="raw-auto-url" placeholder="https://…" autocomplete="off" spellcheck="false" />
+                        <button type="button" id="btn-raw-auto" class="ghost-btn" data-i18n="raw.auto.run">Auto-detect</button>
+                      </div>
+                    </label>
+                    <div id="raw-auto-result"></div>
                     <div id="raw-templates" class="raw-templates" aria-label="Templates">
                       <button type="button" class="raw-tpl-chip" id="raw-tpl-recent" data-i18n="raw.tplRecent">Last</button>
                       <button type="button" class="raw-tpl-chip" id="raw-tpl-paste" data-i18n="raw.tplPaste">Paste 0x</button>

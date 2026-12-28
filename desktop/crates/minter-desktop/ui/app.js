@@ -1610,6 +1610,114 @@ function updateRawFnHint() {
   }
 }
 
+/** Split params on top-level commas, keeping tuples and arrays whole. */
+function splitTopLevelParams(raw) {
+  const out = [];
+  let depth = 0;
+  let cur = "";
+  for (const ch of String(raw || "")) {
+    if (ch === "(" || ch === "[") depth++;
+    else if (ch === ")" || ch === "]") depth--;
+    if (ch === "," && depth === 0) {
+      out.push(cur.trim());
+      cur = "";
+    } else cur += ch;
+  }
+  out.push(cur.trim());
+  return out.filter((p) => p.length);
+}
+
+// ── Raw Mint auto-detect ──
+const SEADROP_ADDRESS = "0x00005ea00ac477b1030ce78506496e8c2de24bf5";
+let rawAutoNft = "";
+
+function rawAutoStageLine(s) {
+  const parts = [`${s.name} · ${t("raw.auto." + s.status)}`];
+  if (s.priceEth != null) parts.push(`${s.priceEth} ETH`);
+  if (s.currency) parts.push(`ERC-20 ${s.currency}`);
+  if (s.startTime) parts.push(`${t("raw.auto.from")} ${new Date(s.startTime * 1000).toLocaleString()}`);
+  if (s.endTime) parts.push(`${t("raw.auto.until")} ${new Date(s.endTime * 1000).toLocaleString()}`);
+  if (s.perWalletLimit) parts.push(`${t("raw.auto.limit")} ${s.perWalletLimit}`);
+  if (s.allowlist) parts.push(t("raw.auto.allowlist"));
+  return parts.join(" · ");
+}
+
+function renderRawAuto(report) {
+  const box = $("raw-auto-result");
+  box.textContent = "";
+  const line = (text, cls) => {
+    const p = document.createElement("p");
+    p.className = cls || "muted small";
+    p.textContent = text;
+    box.appendChild(p);
+    return p;
+  };
+  line(`${report.kind} · ${report.contract}`);
+  for (const s of report.stages) {
+    line(rawAutoStageLine(s), "small");
+    if (s.note) line(s.note);
+    if (!s.plan) continue;
+    line(
+      `${s.plan.function} · ${t("raw.auto.total")} ${s.plan.valueEth} ETH (×${s.plan.quantity}) · ${t("raw.auto.check")}: ${s.plan.check}`
+    );
+    if (s.status === "ended") continue;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.textContent = `${t("raw.auto.use")}: ${s.name}`;
+    btn.addEventListener("click", () => applyRawAuto(report, s));
+    box.appendChild(btn);
+  }
+  if (report.otherFunctions.length) {
+    line(`${t("raw.auto.otherFns")}: ${report.otherFunctions.join(", ")}`);
+  }
+  if (report.otherContracts.length) {
+    line(`${t("raw.auto.otherContracts")}: ${report.otherContracts.join(", ")}`);
+  }
+  for (const w of report.warnings) line(w);
+}
+
+function applyRawAuto(report, stage) {
+  const plan = stage.plan;
+  $("raw-contract").value = plan.target;
+  $("raw-fn-select").value = "";
+  $("raw-fn").value = plan.function;
+  $("raw-params").value = plan.params.join(", ");
+  $("raw-value").value = plan.valueEth;
+  const thirdweb = report.kind.startsWith("thirdweb");
+  if (thirdweb) $("raw-dry").checked = true;
+  updateRawFnHint();
+  $("raw-out").textContent = t(thirdweb ? "raw.auto.appliedDry" : "raw.auto.applied");
+}
+
+$("btn-raw-auto").addEventListener("click", async () => {
+  const box = $("raw-auto-result");
+  const chain = ($("raw-chain")?.value || "").trim();
+  const url = $("raw-auto-url").value.trim();
+  let contract = $("raw-contract").value.trim();
+  // After "use" the field holds SeaDrop, not the collection.
+  if (contract.toLowerCase() === SEADROP_ADDRESS) contract = rawAutoNft;
+  if (!chain) {
+    box.textContent = t("raw.needChain") || "Select network first";
+    return;
+  }
+  if (!contract && !url) {
+    box.textContent = t("raw.auto.need");
+    return;
+  }
+  box.textContent = t("raw.auto.busy");
+  $("btn-raw-auto").disabled = true;
+  try {
+    const quantity = Math.max(1, parseInt($("raw-auto-qty").value || "1", 10) || 1);
+    const report = await invoke("detect_raw_mint", { chain, contract, url, quantity });
+    rawAutoNft = report.contract;
+    renderRawAuto(report);
+  } catch (e) {
+    box.textContent = String(e);
+  } finally {
+    $("btn-raw-auto").disabled = false;
+  }
+});
+
 $("btn-raw-discover").addEventListener("click", async () => {
   const chain = rawSelectedChain();
   const contract = $("raw-contract").value.trim();
@@ -1668,10 +1776,7 @@ $("btn-raw-mint").addEventListener("click", async () => {
     return;
   }
   const types = rawFnArgTypes(fn);
-  const params = ($("raw-params").value || "")
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
+  const params = splitTopLevelParams($("raw-params").value || "");
   if (types && types.length !== params.length) {
     $("raw-out").textContent =
       (t("raw.paramMismatch") ||

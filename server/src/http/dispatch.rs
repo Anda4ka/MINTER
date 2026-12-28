@@ -360,6 +360,11 @@ pub async fn dispatch(st: Arc<AppState>, cmd: &str, v: Value) -> Result<Value, S
             let (input,) = args!(v, { input: RawProbeInput });
             j!(cmds::raw::probe_raw(st, input).await?)
         }
+        "detect_raw_mint" => {
+            let (chain, contract, url, quantity) =
+                args!(v, { chain: String, contract: String, url: String, quantity: u64 });
+            j!(cmds::raw::detect_raw_mint(st, chain, contract, url, quantity).await?)
+        }
         "discover_raw_functions" => {
             let (contract, chain) = args!(v, { contract: String, chain: String });
             j!(cmds::raw::discover_raw_functions(st, contract, chain).await?)
@@ -547,6 +552,7 @@ mod tests {
         "cancel_batch",
         "measure_latency",
         "discover_raw_functions",
+        "detect_raw_mint",
         "raw_mint",
         "raw_sniper",
         "probe_raw",
@@ -623,7 +629,7 @@ mod tests {
             Arc::new(crate::host::NullHost),
             std::env::temp_dir(),
         ));
-        assert_eq!(DESKTOP_COMMANDS.len(), 65, "the desktop registers 65 names");
+        assert_eq!(DESKTOP_COMMANDS.len(), 66, "the desktop registers 66 names");
 
         for name in DESKTOP_COMMANDS {
             // Deliberately empty arguments: most commands will fail on missing

@@ -2055,6 +2055,34 @@ impl Session {
             .collect())
     }
 
+    /// Raw Mint auto-detect (read-only): function, price and stages from a
+    /// contract address or a mint site URL.
+    pub async fn detect_raw_mint(
+        &self,
+        chain: &str,
+        contract: &str,
+        url: &str,
+        quantity: u64,
+    ) -> Result<crate::autodetect::DetectReport> {
+        let chain = chain.trim();
+        let rpc = self.rpc_client_for_chain(chain)?;
+        if let Some(expected) = Self::expected_chain_id(chain) {
+            let actual = rpc.chain_id().await.unwrap_or(0);
+            if actual != 0 && actual != expected {
+                bail!(
+                    "RPC chainId {actual} does not match selected network {chain} (expected {expected})"
+                );
+            }
+        }
+        let opts = crate::autodetect::DetectOptions {
+            quantity,
+            now: chrono::Utc::now().timestamp().max(0) as u64,
+            // Dry runs use a real wallet so per-wallet limits apply.
+            from: self.signers.first().map(|s| s.address()),
+        };
+        crate::autodetect::detect_input(&rpc, chain, contract, url, opts).await
+    }
+
     /// Raw contract mint for selected (or all) vault wallets.
     ///
     /// `wallet_addresses`: if set and non-empty, only those vault wallets; else all unlocked.

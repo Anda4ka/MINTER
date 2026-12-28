@@ -646,7 +646,11 @@ pub async fn run_raw_sniper(
     };
     // Shared calldata only when every wallet uses the same params. Merkle
     // allowlists set `wallet_params` and must not reuse another proof.
-    let shared_calldata = if config.wallet_params.is_empty() {
+    let per_wallet = !config.wallet_params.is_empty()
+        || base_params
+            .iter()
+            .any(|p| p.trim() == crate::autodetect::WALLET_PLACEHOLDER);
+    let shared_calldata = if !per_wallet {
         if base_params.iter().any(|p| p.trim() == "{proof}") {
             return fail_all(
                 signers,
