@@ -1,9 +1,12 @@
 use std::collections::HashMap;
+use std::net::SocketAddr;
 use std::sync::Mutex;
 
 use alloy_primitives::{Address, U256, address};
 use anyhow::{Result, anyhow};
 use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpListener;
 
 use super::*;
 
@@ -343,10 +346,17 @@ fn url_parsing() {
     assert!(slug_contracts(&reply, "ethereum").is_empty());
     for bad in [
         "http://localhost:8080/",
+        "http://mint.localhost./",
         "http://127.0.0.1/",
         "http://192.168.1.1/",
         "http://169.254.169.254/",
+        "http://100.64.0.1/",
+        "http://224.0.0.1/",
         "http://[::1]/",
+        "http://[::ffff:192.168.1.1]/",
+        "http://[fc00::1]/",
+        "http://[fe80::1]/",
+        "http://[ff02::1]/",
         "file:///etc/passwd",
     ] {
         assert!(
@@ -369,6 +379,120 @@ async fn address_inside_url_needs_no_fetch() {
     let url = format!("https://mint.example/{NFT:?}");
     assert_eq!(candidates_from_url(&url).await.unwrap(), [NFT]);
     assert!(candidates_from_url("http://10.0.0.1/").await.is_err());
+}
+
+struct MockDns(Vec<SocketAddr>);
+
+impl Resolve for MockDns {
+    fn resolve(&self, _: Name) -> Resolving {
+        let addrs: Addrs = Box::new(self.0.clone().into_iter());
+        Box::pin(std::future::ready(Ok(addrs)))
+    }
+}
+
+#[tokio::test]
+async fn mint_site_dns_requires_nonempty_public_answers() {
+    let name = || "mint.example".parse::<Name>().unwrap();
+    let public = [
+        "8.8.8.8:0".parse().unwrap(),
+        "[2606:4700::1]:0".parse().unwrap(),
+    ];
+    let resolved = PublicDns(MockDns(public.to_vec())).resolve(name()).await;
+    assert_eq!(resolved.ok().unwrap().collect::<Vec<_>>(), public);
+
+    for (answers, kind) in [
+        (vec![], io::ErrorKind::NotFound),
+        (
+            vec!["127.0.0.1:0".parse().unwrap()],
+            io::ErrorKind::PermissionDenied,
+        ),
+        (
+            vec![public[0], "[::ffff:10.0.0.1]:0".parse().unwrap()],
+            io::ErrorKind::PermissionDenied,
+        ),
+    ] {
+        let err = PublicDns(MockDns(answers))
+            .resolve(name())
+            .await
+            .err()
+            .unwrap();
+        assert_eq!(err.downcast_ref::<io::Error>().unwrap().kind(), kind);
+    }
+}
+
+fn assert_private_dns_error(err: anyhow::Error) {
+    assert!(
+        err.chain().any(|e| e
+            .downcast_ref::<io::Error>()
+            .is_some_and(|e| e.kind() == io::ErrorKind::PermissionDenied
+                && e.to_string() == "mint site DNS returned a non-public address")),
+        "{err:#}"
+    );
+}
+
+#[tokio::test]
+async fn mint_site_client_rejects_private_dns_answers() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let client = mint_site_client(MockDns(vec![listener.local_addr().unwrap()]))
+        .build()
+        .unwrap();
+    let url = reqwest::Url::parse("http://mint.example/").unwrap();
+    assert!(is_public_web_url(&url));
+    tokio::select! {
+        result = fetch_text(&client, url) => assert_private_dns_error(result.unwrap_err()),
+        _ = listener.accept() => panic!("mint site client connected to the private address"),
+    }
+}
+
+#[tokio::test]
+async fn mint_site_client_checks_dns_and_literals_after_redirects() {
+    for dns_error in [true, false] {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let target = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let target_addr = target.local_addr().unwrap();
+        let location = if dns_error {
+            "http://redirect.example/".to_owned()
+        } else {
+            format!("http://{target_addr}/")
+        };
+        // Only the first hop is overridden so the test can serve a local redirect.
+        let client = mint_site_client(MockDns(vec![target_addr]))
+            .resolve("mint.example", addr)
+            .build()
+            .unwrap();
+        let server = async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut request = Vec::new();
+            while !request.ends_with(b"\r\n\r\n") {
+                request.push(socket.read_u8().await.unwrap());
+            }
+            let response = format!(
+                "HTTP/1.1 302 Found\r\nLocation: {location}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            );
+            socket.write_all(response.as_bytes()).await.unwrap();
+        };
+        let url = reqwest::Url::parse("http://mint.example/").unwrap();
+        let (err, ()) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            tokio::select! {
+                result = async { tokio::join!(fetch_text(&client, url), server) } => result,
+                _ = target.accept() => panic!("mint site client connected to the private redirect"),
+            }
+        })
+        .await
+        .unwrap();
+        let err = err.unwrap_err();
+        if dns_error {
+            assert_private_dns_error(err);
+        } else {
+            assert!(
+                err.chain()
+                    .any(|e| e.to_string()
+                        == "mint site redirect must target a public http(s) address"),
+                "{err:#}"
+            );
+        }
+    }
 }
 
 // ─── Recorded mainnet data ──────────────────────────────────────────────────
