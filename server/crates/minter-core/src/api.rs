@@ -864,6 +864,20 @@ impl Session {
         Ok(RpcClient::new(urls))
     }
 
+    async fn verified_raw_mint_rpc(&self, chain: &str) -> Result<(RpcClient, u64)> {
+        let chain = chain.trim();
+        let rpc = self.rpc_client_for_chain(chain)?;
+        let expected = match chain.to_ascii_lowercase().as_str() {
+            "eth" => Some(1),
+            "arb" => Some(42161),
+            "op" => Some(10),
+            "hyperevm" | "hyper_evm" => Some(999),
+            _ => Self::expected_chain_id(chain),
+        }
+        .with_context(|| format!("Unknown chainId for selected network '{chain}'"))?;
+        Ok((rpc.for_verified_chain(expected).await?, expected))
+    }
+
     /// Resolve expected chain id from name (if known).
     fn expected_chain_id(chain: &str) -> Option<u64> {
         let map = crate::types::chain_id_map();
@@ -2037,16 +2051,7 @@ impl Session {
             .trim()
             .parse()
             .context("invalid contract address")?;
-        let rpc = self.rpc_client_for_chain(chain)?;
-        if let Some(expected) = Self::expected_chain_id(chain) {
-            let actual = rpc.chain_id().await.unwrap_or(0);
-            if actual != 0 && actual != expected {
-                bail!(
-                    "RPC chainId {actual} does not match selected network {} (expected {expected})",
-                    chain.trim()
-                );
-            }
-        }
+        let (rpc, _) = self.verified_raw_mint_rpc(chain).await?;
         let found =
             raw_mint::discover_functions_on_chain(&rpc, &contract, Some(chain.trim())).await?;
         Ok(found
@@ -2065,15 +2070,7 @@ impl Session {
         quantity: u64,
     ) -> Result<crate::autodetect::DetectReport> {
         let chain = chain.trim();
-        let rpc = self.rpc_client_for_chain(chain)?;
-        if let Some(expected) = Self::expected_chain_id(chain) {
-            let actual = rpc.chain_id().await.unwrap_or(0);
-            if actual != 0 && actual != expected {
-                bail!(
-                    "RPC chainId {actual} does not match selected network {chain} (expected {expected})"
-                );
-            }
-        }
+        let (rpc, _) = self.verified_raw_mint_rpc(chain).await?;
         let opts = crate::autodetect::DetectOptions {
             quantity,
             now: chrono::Utc::now().timestamp().max(0) as u64,
@@ -2164,16 +2161,7 @@ impl Session {
         } else {
             amount::eth_to_wei(value_eth.trim()).context("invalid ETH value")?
         };
-        let rpc = self.rpc_client_for_chain(chain)?;
-        if let Some(expected) = Self::expected_chain_id(chain) {
-            let actual = rpc.chain_id().await.unwrap_or(0);
-            if actual != 0 && actual != expected {
-                bail!(
-                    "RPC chainId {actual} does not match selected network {} (expected {expected})",
-                    chain.trim()
-                );
-            }
-        }
+        let (rpc, chain_id) = self.verified_raw_mint_rpc(chain).await?;
         let config = RawMintConfig {
             contract,
             function: function.trim().to_string(),
@@ -2192,10 +2180,12 @@ impl Session {
         if self.settings.strategy_execution.engine
             == crate::strategy::wiring::ExecutionEngine::Strategy
         {
-            let rows = self.raw_mint_via_strategy(&selected, &rpc, &config).await?;
+            let rows = self
+                .raw_mint_via_strategy(&selected, &rpc, chain_id, &config)
+                .await?;
             return Ok(rows.into_iter().map(SweepResultRow::from).collect());
         }
-        let results = raw_mint::run_raw_mint(&selected, &rpc, &config).await;
+        let results = raw_mint::run_raw_mint(&selected, &rpc, chain_id, &config).await;
         Ok(results.into_iter().map(SweepResultRow::from).collect())
     }
 
@@ -2205,6 +2195,7 @@ impl Session {
         &self,
         selected: &[Signer],
         rpc: &RpcClient,
+        chain_id: u64,
         config: &RawMintConfig,
     ) -> Result<Vec<MintResult>> {
         use crate::strategy::wiring::{RunCapsOverride, effective_caps, raw_intents};
@@ -2214,10 +2205,6 @@ impl Session {
             self.settings.strategy_execution.engine,
             ExecutionEngine::Strategy
         );
-        let chain_id = rpc.chain_id().await.context("RPC chain id")?;
-        if chain_id == 0 {
-            bail!("RPC returned invalid chain id 0");
-        }
         let intents = raw_intents(selected, chain_id, config, "raw", 1)?;
         // Fee overrides lower the effective caps; settings stay the ceiling.
         let gwei_override = |v: Option<U256>| -> Option<String> {
