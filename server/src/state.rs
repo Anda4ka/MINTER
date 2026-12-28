@@ -497,7 +497,10 @@ mod tests {
         let st = Arc::new(AtomicU8::new(run_state::IDLE));
         let id = Arc::new(AtomicU64::new(0));
 
-        let g = MintBusyGuard::try_acquire(&st, &id).unwrap();
+        let g = match MintBusyGuard::try_acquire(&st, &id) {
+            Ok(g) => g,
+            Err(e) => panic!("try_acquire failed: {e}"),
+        };
         assert!(MintBusyGuard::try_acquire(&st, &id).is_err());
         assert!(MintBusyGuard::try_acquire_cancellable(&st, &id).is_err());
         drop(g);
@@ -512,12 +515,18 @@ mod tests {
         let id = Arc::new(AtomicU64::new(0));
 
         // Non-cancellable path: Stop must be able to tell the operator the truth.
-        let g = MintBusyGuard::try_acquire(&st, &id).unwrap();
+        let g = match MintBusyGuard::try_acquire(&st, &id) {
+            Ok(g) => g,
+            Err(e) => panic!("try_acquire failed: {e}"),
+        };
         assert_eq!(st.load(Ordering::SeqCst), run_state::RUNNING);
         drop(g);
 
         // Cancellable path: never observable as "running but not cancellable".
-        let g = MintBusyGuard::try_acquire_cancellable(&st, &id).unwrap();
+        let g = match MintBusyGuard::try_acquire_cancellable(&st, &id) {
+            Ok(g) => g,
+            Err(e) => panic!("try_acquire_cancellable failed: {e}"),
+        };
         assert_eq!(st.load(Ordering::SeqCst), run_state::RUNNING_CANCELLABLE);
         drop(g);
     }
@@ -527,10 +536,16 @@ mod tests {
         let st = Arc::new(AtomicU8::new(run_state::IDLE));
         let id = Arc::new(AtomicU64::new(0));
 
-        let a = MintBusyGuard::try_acquire_cancellable(&st, &id).unwrap();
+        let a = match MintBusyGuard::try_acquire_cancellable(&st, &id) {
+            Ok(a) => a,
+            Err(e) => panic!("try_acquire_cancellable failed: {e}"),
+        };
         let first = a.run_id();
         drop(a);
-        let b = MintBusyGuard::try_acquire_cancellable(&st, &id).unwrap();
+        let b = match MintBusyGuard::try_acquire_cancellable(&st, &id) {
+            Ok(b) => b,
+            Err(e) => panic!("try_acquire_cancellable failed: {e}"),
+        };
         // A Stop captured for run A must not match run B.
         assert!(b.run_id() > first, "run id must advance per run");
     }
@@ -542,7 +557,10 @@ mod tests {
         let st2 = Arc::clone(&st);
         let id2 = Arc::clone(&id);
         let res = std::panic::catch_unwind(move || {
-            let _g = MintBusyGuard::try_acquire(&st2, &id2).unwrap();
+            let _g = match MintBusyGuard::try_acquire(&st2, &id2) {
+                Ok(g) => g,
+                Err(e) => panic!("try_acquire failed: {e}"),
+            };
             panic!("boom");
         });
         assert!(res.is_err());

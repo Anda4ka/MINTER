@@ -765,7 +765,6 @@ export const STRINGS = {
     "osbuy.tabColOffers": "Collection offers",
     "osbuy.tabTraitOffers": "Trait offers",
     "osbuy.tabMyBids": "Мои биды",
-    "osbuy.tabMyBids": "Мои биды",
     "osbuy.tabChart": "График",
     "osbuy.cfeedSales": "Продажи",
     "osbuy.cfeedListings": "Листинги",
@@ -1319,7 +1318,9 @@ export function getLang() {
 }
 
 export function setLang(lang) {
-  localStorage.setItem(LANG_KEY, lang === "ru" ? "ru" : "en");
+  const next = lang === "ru" ? "ru" : "en";
+  localStorage.setItem(LANG_KEY, next);
+  document.documentElement.lang = next;
 }
 
 export function t(key, vars) {
@@ -1334,6 +1335,7 @@ export function t(key, vars) {
 }
 
 export function applyI18n(root = document) {
+  document.documentElement.lang = getLang();
   root.querySelectorAll("[data-i18n]").forEach((el) => {
     const key = el.getAttribute("data-i18n");
     if (!key) return;

@@ -100,6 +100,17 @@ pub async fn guard(
             .into_response();
     }
 
+    // Token without a session_id is a misconfiguration: main.rs always pairs
+    // them (token => random session_id). Failing closed here keeps auth on
+    // even if the invariant is ever broken, instead of silently skipping it.
+    if ctx.cfg.token.is_some() && ctx.cfg.session_id.is_none() {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "server misconfigured: MINTER_TOKEN set without session_id",
+        )
+            .into_response();
+    }
+
     if let (Some(token), Some(session)) = (ctx.cfg.token.as_deref(), ctx.cfg.session_id.as_deref())
     {
         // `GET /?t=<token>` exchanges the shared secret for a session cookie.
@@ -116,7 +127,12 @@ pub async fn guard(
                                 header::SET_COOKIE,
                                 format!(
                                     "{SESSION_COOKIE}={session}; HttpOnly; SameSite=Strict; \
-                                     Path=/; Max-Age=86400"
+                                     Path=/; Max-Age=86400{}",
+                                    if ctx.cfg.bind.ip().is_loopback() {
+                                        ""
+                                    } else {
+                                        "; Secure"
+                                    }
                                 ),
                             ),
                         ],

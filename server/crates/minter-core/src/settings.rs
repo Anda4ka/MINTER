@@ -469,7 +469,9 @@ impl Settings {
             // Don't delete existing file if user cleared settings accidentally without intent;
             // write empty only if we own the file or it doesn't exist.
             if path.exists() {
-                std::fs::write(&path, "# empty — no proxies in Settings\n")?;
+                // Same atomic + owner-only path as the body write below: even
+                // this stub lands where credentials are usually stored.
+                Self::atomic_write_bytes(&path, "# empty — no proxies in Settings\n".as_bytes())?;
             }
             return Ok(());
         }
@@ -478,7 +480,9 @@ impl Settings {
             body.push_str(&l);
             body.push('\n');
         }
-        std::fs::write(&path, body)?;
+        // proxies.txt holds `user:pass@host` credentials: temp → fsync →
+        // rename with mode 0600 (see atomic_write_bytes), never a direct write.
+        Self::atomic_write_bytes(&path, body.as_bytes())?;
         Ok(())
     }
 
@@ -521,56 +525,74 @@ impl Settings {
     }
 
     /// Atomic write used by config save (public for tests).
+    ///
+    /// Unique temp file in the target dir → write with owner-only mode from
+    /// creation → fsync → rename. Errors propagate (with the temp cleaned up);
+    /// the destination is never written to directly, so a transient failure
+    /// cannot truncate the live file.
     pub fn atomic_write_bytes(path: &Path, data: &[u8]) -> anyhow::Result<()> {
         use std::io::Write;
+        use std::sync::atomic::{AtomicU64, Ordering};
+
         if let Some(parent) = path.parent() {
             if !parent.as_os_str().is_empty() {
                 std::fs::create_dir_all(parent)?;
             }
         }
+        // Unique per process + call: two concurrent saves of the same file
+        // (e.g. a UI save racing a background save) must not share a temp.
+        static SEQ: AtomicU64 = AtomicU64::new(0);
         let mut tmp = path.as_os_str().to_owned();
-        tmp.push(".tmp");
+        tmp.push(format!(
+            ".tmp.{}.{}",
+            std::process::id(),
+            SEQ.fetch_add(1, Ordering::Relaxed)
+        ));
         let tmp_path = PathBuf::from(tmp);
         {
-            let mut file = std::fs::File::create(&tmp_path)
-                .with_context(|| format!("create temp {}", tmp_path.display()))?;
             // config.json holds secrets (e.g. Alchemy API key) in plaintext, so
             // restrict it to the owner on unix — same posture as the key vault.
+            // The mode is set at creation: no window where the temp is 0644.
+            let mut opts = std::fs::OpenOptions::new();
+            opts.write(true).create_new(true);
             #[cfg(unix)]
             {
-                use std::os::unix::fs::PermissionsExt;
-                file.set_permissions(std::fs::Permissions::from_mode(0o600))
-                    .context("set config temp permissions")?;
+                use std::os::unix::fs::OpenOptionsExt;
+                opts.mode(0o600);
             }
+            let mut file = opts
+                .open(&tmp_path)
+                .with_context(|| format!("create temp {}", tmp_path.display()))?;
             file.write_all(data).context("write config temp")?;
             file.sync_all().context("fsync config temp")?;
         }
-        if path.exists() {
-            #[cfg(windows)]
-            {
-                let mut bak = path.as_os_str().to_owned();
-                bak.push(".bak");
-                let bak_path = PathBuf::from(bak);
-                let _ = std::fs::remove_file(&bak_path);
-                let _ = std::fs::rename(path, &bak_path);
-                match std::fs::rename(&tmp_path, path) {
-                    Ok(()) => {
-                        let _ = std::fs::remove_file(&bak_path);
-                    }
-                    Err(e) => {
-                        let _ = std::fs::rename(&bak_path, path);
-                        let _ = std::fs::remove_file(&tmp_path);
-                        return Err(e).context("rename config into place");
-                    }
+        // `rename` over an existing file is atomic on unix, which is the whole
+        // point: a reader sees either the old file or the new one, never a
+        // partial write. Windows keeps the .bak dance for the same effect.
+        #[cfg(windows)]
+        {
+            let mut bak = path.as_os_str().to_owned();
+            bak.push(".bak");
+            let bak_path = PathBuf::from(bak);
+            let _ = std::fs::remove_file(&bak_path);
+            let _ = std::fs::rename(path, &bak_path);
+            match std::fs::rename(&tmp_path, path) {
+                Ok(()) => {
+                    let _ = std::fs::remove_file(&bak_path);
+                }
+                Err(e) => {
+                    let _ = std::fs::rename(&bak_path, path);
+                    let _ = std::fs::remove_file(&tmp_path);
+                    return Err(e).context("rename config into place");
                 }
             }
-            #[cfg(not(windows))]
-            {
-                std::fs::rename(&tmp_path, path).context("rename config into place")?;
+        }
+        #[cfg(not(windows))]
+        {
+            if let Err(e) = std::fs::rename(&tmp_path, path) {
+                let _ = std::fs::remove_file(&tmp_path);
+                return Err(e).context("rename config into place");
             }
-        } else if let Err(_) = std::fs::rename(&tmp_path, path) {
-            std::fs::write(path, data).context("write config final")?;
-            let _ = std::fs::remove_file(&tmp_path);
         }
         Ok(())
     }

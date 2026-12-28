@@ -175,7 +175,7 @@ mod tests {
         assert!(validate_key_file_path(&dir.display().to_string()).is_err());
 
         let f = dir.join("keys.txt");
-        std::fs::write(&f, b"0xabc\n").unwrap();
+        std::fs::write(&f, b"0xabc\n").expect("write test key file");
         let ok = validate_key_file_path(&f.display().to_string()).unwrap();
         assert!(ok.is_absolute(), "path must be canonicalized");
         let _ = std::fs::remove_dir_all(&dir);
@@ -185,7 +185,8 @@ mod tests {
     fn typed_import_path_rejects_oversized_file() {
         let dir = tmp_dir("import_big");
         let f = dir.join("big.txt");
-        std::fs::write(&f, vec![b'a'; (MAX_KEY_FILE_BYTES + 1) as usize]).unwrap();
+        std::fs::write(&f, vec![b'a'; (MAX_KEY_FILE_BYTES + 1) as usize])
+            .expect("write oversized key file");
         let err = validate_key_file_path(&f.display().to_string()).unwrap_err();
         assert!(err.contains("too large"), "{err}");
         let _ = std::fs::remove_dir_all(&dir);
@@ -196,7 +197,7 @@ mod tests {
         // `..` must resolve before validation, not be taken at face value.
         let dir = tmp_dir("traverse");
         let f = dir.join("keys.txt");
-        std::fs::write(&f, b"0xabc\n").unwrap();
+        std::fs::write(&f, b"0xabc\n").expect("write test key file");
         std::fs::create_dir_all(dir.join("sub")).unwrap();
         let sneaky = dir.join("sub").join("..").join("keys.txt");
         let ok = validate_key_file_path(&sneaky.display().to_string()).unwrap();
@@ -210,10 +211,10 @@ mod tests {
         let state = state();
         let dir = tmp_dir("src");
         let f = dir.join("keys.txt");
-        std::fs::write(&f, b"0xabc\n").unwrap();
+        std::fs::write(&f, b"0xabc\n").expect("write test key file");
 
         let tok = register_picked_file(&state, &f);
-        let got = resolve_import_source(&state, Some(tok), None).unwrap();
+        let got = resolve_import_source(&state, Some(tok), None).expect("resolve known file token");
         assert_eq!(got, f);
 
         // An invented token must not fall through to any path handling.
@@ -227,7 +228,7 @@ mod tests {
         let state = state();
         let dir = tmp_dir("typed_off");
         let f = dir.join("keys.txt");
-        std::fs::write(&f, b"0xabc\n").unwrap();
+        std::fs::write(&f, b"0xabc\n").expect("write test key file");
 
         // Server host: even a real, readable file must not be reachable by name,
         // or the frontend gains a filesystem oracle.
@@ -245,7 +246,8 @@ mod tests {
     fn read_text_file_rejects_oversized() {
         let dir = tmp_dir("read_big");
         let f = dir.join("big.txt");
-        std::fs::write(&f, vec![b'a'; (MAX_TEXT_FILE_BYTES + 1) as usize]).unwrap();
+        std::fs::write(&f, vec![b'a'; (MAX_TEXT_FILE_BYTES + 1) as usize])
+            .expect("write oversized text file");
         let err = read_text_file_blocking(&f).unwrap_err();
         assert!(err.contains("too large"), "{err}");
         let _ = std::fs::remove_dir_all(&dir);

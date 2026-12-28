@@ -419,10 +419,10 @@ impl MarketDb {
         let placeholders = types.iter().map(|_| "?").collect::<Vec<_>>().join(",");
         let sql = format!(
             "SELECT event_type, token_id, price, currency, buyer, seller, maker, taker,
-                    tx_hash, order_hash, external_event_id, side, event_time, event_key
+                    tx_hash, order_hash, external_event_id, side, event_time, received_at, event_key
              FROM (
                SELECT id, event_type, token_id, price, currency, buyer, seller, maker, taker,
-                      tx_hash, order_hash, external_event_id, side, event_time, event_key
+                      tx_hash, order_hash, external_event_id, side, event_time, received_at, event_key
                FROM market_events
                WHERE collection_key=? AND event_type IN ({placeholders})
                  AND event_time>=? AND event_time<=?
@@ -463,7 +463,7 @@ impl MarketDb {
         let placeholders = types.iter().map(|_| "?").collect::<Vec<_>>().join(",");
         let sql = format!(
             "SELECT event_type, token_id, price, currency, buyer, seller, maker, taker,
-                    tx_hash, order_hash, external_event_id, side, event_time, event_key
+                    tx_hash, order_hash, external_event_id, side, event_time, received_at, event_key
              FROM market_events
              WHERE collection_key=? AND event_type IN ({placeholders})
                AND event_time > ?
@@ -504,8 +504,8 @@ impl MarketDb {
                     external_event_id: r.get(10)?,
                     side: r.get(11)?,
                     event_time: r.get(12)?,
-                    received_at: 0,
-                    event_key: r.get(13)?,
+                    received_at: r.get(13)?,
+                    event_key: r.get(14)?,
                 })
             },
         )?;
@@ -533,7 +533,7 @@ impl MarketDb {
             let placeholders = types.iter().map(|_| "?").collect::<Vec<_>>().join(",");
             let sql = format!(
                 "SELECT event_type, token_id, price, currency, buyer, seller, maker, taker,
-                        tx_hash, order_hash, external_event_id, side, event_time, event_key
+                        tx_hash, order_hash, external_event_id, side, event_time, received_at, event_key
                  FROM market_events
                  WHERE collection_key=? AND event_type IN ({placeholders})
                  ORDER BY event_time DESC, id DESC LIMIT ?"

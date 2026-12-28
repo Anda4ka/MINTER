@@ -665,7 +665,7 @@ mod tests {
         let payloads: Vec<Vec<u8>> = handles.into_iter().map(|h| h.join().unwrap()).collect();
         let read = std::fs::read(&path).unwrap();
         assert!(
-            payloads.iter().any(|p| *p == read),
+            payloads.contains(&read),
             "the vault must be exactly one writer's payload, not an interleaving"
         );
         cleanup_vault_path(&path);

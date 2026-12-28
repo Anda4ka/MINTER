@@ -1249,17 +1249,33 @@ function formatSweepRows(rows) {
 $("btn-sweep-eth").addEventListener("click", async () => {
   const dry = $("sweep-eth-dry").checked;
   const to = $("sweep-eth-to").value.trim();
+  const network = $("sweep-eth-chain");
+  const chain = network.value;
+  const out = $("sweep-eth-out");
   if (!to) {
-    $("sweep-eth-out").textContent = "Destination required";
+    out.textContent = t("adv.sweepEthDestinationRequired");
     return;
   }
-  $("sweep-eth-out").textContent = dry ? "Dry-run Sweep ETH…" : "LIVE Sweep ETH…";
+  if (/^0x0{40}$/i.test(to)) {
+    out.textContent = t("adv.sweepEthZeroDestination");
+    return;
+  }
+  if (!chain) {
+    out.textContent = t("adv.sweepEthNetworkRequired");
+    return;
+  }
+  const networkName = network.selectedOptions[0].textContent;
+  if (!dry && !window.confirm(t("adv.sweepEthConfirm", { network: networkName, to }))) {
+    return;
+  }
+  const status = t(dry ? "adv.sweepEthDryStatus" : "adv.sweepEthLiveStatus", { network: networkName });
+  out.textContent = `${status}…`;
   $("btn-sweep-eth").disabled = true;
   try {
-    const rows = await invoke("sweep_eth", { destination: to, dryRun: dry });
-    $("sweep-eth-out").textContent = formatSweepRows(rows);
+    const rows = await invoke("sweep_eth", { chain, destination: to, dryRun: dry });
+    out.textContent = `${status}\n${formatSweepRows(rows)}`;
   } catch (e) {
-    $("sweep-eth-out").textContent = String(e);
+    out.textContent = `${status}\n${e}`;
   } finally {
     $("btn-sweep-eth").disabled = false;
   }

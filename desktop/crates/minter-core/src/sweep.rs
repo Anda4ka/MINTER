@@ -545,6 +545,10 @@ pub async fn run_sweep_eth(
     rpc: &RpcClient,
     config: &SweepEthConfig,
 ) -> Vec<MintResult> {
+    if config.destination == Address::ZERO {
+        crate::rlog!("Destination is the zero address (0x0) — refusing to burn funds");
+        return vec![];
+    }
     let chain_id = match rpc.chain_id().await {
         Ok(id) => id,
         Err(e) => {

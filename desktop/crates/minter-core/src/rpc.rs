@@ -7,6 +7,7 @@ pub struct RpcClient {
     client: reqwest::Client,
     urls: Vec<String>,
     next_id: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    pinned_chain_id: Option<u64>,
 }
 
 impl Clone for RpcClient {
@@ -15,6 +16,7 @@ impl Clone for RpcClient {
             client: self.client.clone(),
             urls: self.urls.clone(),
             next_id: self.next_id.clone(),
+            pinned_chain_id: self.pinned_chain_id,
         }
     }
 }
@@ -29,6 +31,7 @@ impl RpcClient {
             client,
             urls,
             next_id: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(1)),
+            pinned_chain_id: None,
         }
     }
 
@@ -289,11 +292,58 @@ impl RpcClient {
         bail!("No RPC URLs")
     }
 
-    pub async fn chain_id(&self) -> Result<u64> {
-        let result = self.call("eth_chainId", json!([])).await?;
+    pub async fn pin_to_chain_id(&self, expected: u64) -> Result<RpcClient> {
+        let mut urls = Vec::new();
+        let mut observed = Vec::new();
+        for (index, url) in self.urls.iter().enumerate() {
+            let outcome = tokio::time::timeout(
+                Duration::from_secs(5),
+                self.rpc_call(url, "eth_chainId", json!([])),
+            )
+            .await;
+            let reason = match outcome {
+                Ok(Ok(value)) => match Self::parse_chain_id(&value) {
+                    Ok(id) if id == expected => {
+                        urls.push(url.clone());
+                        continue;
+                    }
+                    Ok(id) => format!("chain ID {id}"),
+                    Err(_) => "invalid chain ID".into(),
+                },
+                Ok(Err(_)) => "eth_chainId failed".into(),
+                Err(_) => "eth_chainId timed out".into(),
+            };
+            observed.push(format!("RPC #{}: {reason}", index + 1));
+        }
+        if urls.is_empty() {
+            if observed.is_empty() {
+                bail!("No RPC URLs to confirm for chain ID {expected}");
+            }
+            bail!(
+                "No RPC confirmed for chain ID {expected} ({})",
+                observed.join("; ")
+            );
+        }
+        Ok(Self {
+            client: self.client.clone(),
+            urls,
+            next_id: self.next_id.clone(),
+            pinned_chain_id: Some(expected),
+        })
+    }
+
+    fn parse_chain_id(result: &serde_json::Value) -> Result<u64> {
         let hex_str = result.as_str().context("chainId not a string")?;
         u64::from_str_radix(hex_str.strip_prefix("0x").unwrap_or(hex_str), 16)
             .context("invalid chainId")
+    }
+
+    pub async fn chain_id(&self) -> Result<u64> {
+        if let Some(id) = self.pinned_chain_id {
+            return Ok(id);
+        }
+        let result = self.call("eth_chainId", json!([])).await?;
+        Self::parse_chain_id(&result)
     }
 
     pub async fn nonce(&self, address: &Address) -> Result<u64> {
