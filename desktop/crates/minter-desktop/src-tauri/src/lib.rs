@@ -242,13 +242,9 @@ async fn wallet_balances(
 async fn probe_rpc(
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<minter_core::RpcProbeResult>, String> {
-    let mut session = {
-        let s = state.session.lock();
-        s.clone()
-    };
-    let res = session.probe_rpc().await.map_err(|e| e.to_string())?;
-    *state.session.lock() = session;
-    Ok(res)
+    Session::probe_rpc(|| state.session.lock())
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// Full settings DTO for desktop form (no need to hand-edit .env).
