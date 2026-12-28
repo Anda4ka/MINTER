@@ -350,6 +350,7 @@ pub async fn discover_functions_on_chain(
 pub async fn run_raw_mint(
     signers: &[Signer],
     rpc: &RpcClient,
+    chain_id: u64,
     config: &RawMintConfig,
 ) -> Vec<MintResult> {
     if !config.wallet_params.is_empty() {
@@ -376,41 +377,6 @@ pub async fn run_raw_mint(
                 return vec![];
             }
         };
-    // Do not silently sign for mainnet if the configured RPC cannot report its
-    // network. A fallback chain id can create transactions that are rejected or,
-    // worse, interpreted on an unintended network.
-    let chain_id = match rpc.chain_id().await {
-        Ok(id) if id != 0 => id,
-        Ok(_) => {
-            let error = "RPC returned invalid chain id 0".to_string();
-            return signers
-                .iter()
-                .map(|s| MintResult {
-                    address: s.address(),
-                    tx_hash: None,
-                    status: WalletStatus::Failed,
-                    gas_used: None,
-                    block_number: None,
-                    error: Some(error.clone()),
-                })
-                .collect();
-        }
-        Err(e) => {
-            let error = format!("chain id: {e}");
-            return signers
-                .iter()
-                .map(|s| MintResult {
-                    address: s.address(),
-                    tx_hash: None,
-                    status: WalletStatus::Failed,
-                    gas_used: None,
-                    block_number: None,
-                    error: Some(error.clone()),
-                })
-                .collect();
-        }
-    };
-
     if config.use_flashbots && chain_id != MAINNET_CHAIN_ID {
         crate::rlog!(
             "Flashbots requires Ethereum mainnet (chainId 1), got {}",

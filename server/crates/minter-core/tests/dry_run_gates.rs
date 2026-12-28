@@ -7,10 +7,15 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use alloy::consensus::{Transaction, TxEnvelope};
+use alloy::eips::eip2718::Decodable2718;
 use alloy_primitives::bytes::Bytes;
 use alloy_primitives::{Address, U256};
+use serde_json::json;
 
+use minter_core::Session;
 use minter_core::rpc::RpcClient;
+use minter_core::strategy::wiring::ExecutionEngine;
 use minter_core::types::{GasMode, GasParams, WalletStatus};
 
 type RpcLogic = Arc<dyn Fn(&str, &serde_json::Value) -> serde_json::Value + Send + Sync>;
@@ -136,10 +141,13 @@ fn base_logic(sends: Arc<Mutex<Vec<Bytes>>>) -> RpcLogic {
 async fn raw_mint_dry_run_preparation_stops_before_broadcast() {
     let sends: Arc<Mutex<Vec<Bytes>>> = Arc::new(Mutex::new(Vec::new()));
     let url = spawn_rpc_mock(base_logic(sends.clone())).await;
-    let rpc = RpcClient::new(vec![url]);
+    let rpc = RpcClient::new(vec![url])
+        .for_verified_chain(1)
+        .await
+        .unwrap();
     let signers = test_signers();
 
-    let results = minter_core::raw_mint::run_raw_mint(&signers, &rpc, &raw_config(true)).await;
+    let results = minter_core::raw_mint::run_raw_mint(&signers, &rpc, 1, &raw_config(true)).await;
 
     assert_eq!(results.len(), 2, "every wallet gets a dry result");
     assert!(
@@ -164,10 +172,13 @@ async fn raw_mint_dry_run_preparation_stops_before_broadcast() {
 async fn raw_mint_live_path_reaches_broadcast_and_confirms() {
     let sends: Arc<Mutex<Vec<Bytes>>> = Arc::new(Mutex::new(Vec::new()));
     let url = spawn_rpc_mock(base_logic(sends.clone())).await;
-    let rpc = RpcClient::new(vec![url]);
+    let rpc = RpcClient::new(vec![url])
+        .for_verified_chain(1)
+        .await
+        .unwrap();
     let signers = test_signers();
 
-    let results = minter_core::raw_mint::run_raw_mint(&signers, &rpc, &raw_config(false)).await;
+    let results = minter_core::raw_mint::run_raw_mint(&signers, &rpc, 1, &raw_config(false)).await;
 
     assert_eq!(results.len(), 2);
     assert_eq!(
@@ -181,4 +192,129 @@ async fn raw_mint_live_path_reaches_broadcast_and_confirms() {
         results.iter().map(|r| r.status).collect::<Vec<_>>()
     );
     assert!(results.iter().all(|r| r.tx_hash.is_some()));
+}
+
+fn bsc_session(urls: &[String]) -> Session {
+    let mut session = Session::new("/dev/null/keys.vault", "/dev/null/.env");
+    session.env.clear();
+    session.env.insert("RPC_URLS_BSC".into(), urls.join(","));
+    session
+}
+
+async fn detection_rpc(chain_response: serde_json::Value) -> (String, Arc<Mutex<Vec<String>>>) {
+    let methods = Arc::new(Mutex::new(Vec::new()));
+    let log = methods.clone();
+    let url = spawn_rpc_mock(Arc::new(move |method, req| {
+        log.lock().unwrap().push(method.to_string());
+        let response = match method {
+            "eth_chainId" => chain_response.clone(),
+            "eth_getCode" => json!({"result":"0x608063a0712d68"}),
+            "eth_getStorageAt" => json!({"result":"0x"}),
+            "eth_call" => json!({"result":"0x"}),
+            _ => json!({"error":{"code":-32601,"message":"not implemented"}}),
+        };
+        let mut response = response;
+        response["jsonrpc"] = json!("2.0");
+        response["id"] = req["id"].clone();
+        response
+    }))
+    .await;
+    (url, methods)
+}
+
+#[tokio::test]
+async fn raw_detection_never_reads_from_unverified_endpoints() {
+    let contract = format!("{:?}", raw_config(true).contract);
+    for unverified_chain in [
+        json!({"result":"0x1"}),
+        json!({"error":{"code":-32603,"message":"chainId unavailable"}}),
+    ] {
+        let (primary, primary_methods) = detection_rpc(unverified_chain).await;
+        let (fallback, fallback_methods) = detection_rpc(json!({"result":"0x38"})).await;
+        let report = bsc_session(&[primary, fallback])
+            .detect_raw_mint("bsc", &contract, "", 1)
+            .await
+            .unwrap();
+        assert!(
+            report
+                .stages
+                .iter()
+                .any(|stage| { stage.plan.as_ref().is_some_and(|plan| plan.check == "ok") })
+        );
+        assert_eq!(*primary_methods.lock().unwrap(), ["eth_chainId"]);
+        let methods = fallback_methods.lock().unwrap();
+        assert!(methods.iter().any(|m| m == "eth_getCode"));
+        assert!(methods.iter().any(|m| m == "eth_call"));
+    }
+}
+
+#[tokio::test]
+async fn raw_detection_fails_closed_without_an_rpc_on_the_selected_chain() {
+    let (url, methods) = detection_rpc(json!({"result":"0x1"})).await;
+    let error = bsc_session(&[url])
+        .detect_raw_mint("bsc", &format!("{:?}", raw_config(true).contract), "", 1)
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("expected chainId 56"));
+    assert_eq!(*methods.lock().unwrap(), ["eth_chainId"]);
+}
+
+#[tokio::test]
+async fn both_raw_mint_engines_use_the_verified_chain_for_eip1559_signing() {
+    for engine in [ExecutionEngine::Legacy, ExecutionEngine::Strategy] {
+        let sends = Arc::new(Mutex::new(Vec::new()));
+        let chain_checks = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let checks = chain_checks.clone();
+        let logic = base_logic(sends.clone());
+        let url = spawn_rpc_mock(Arc::new(move |method, req| {
+            if method == "eth_chainId" {
+                let previous = checks.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let chain = if engine == ExecutionEngine::Legacy && previous > 0 {
+                    "0x1"
+                } else {
+                    "0x38"
+                };
+                json!({"jsonrpc":"2.0","id":req["id"],"result":chain})
+            } else {
+                logic(method, req)
+            }
+        }))
+        .await;
+        let (unverified, unverified_methods) = detection_rpc(json!({"result":"0x1"})).await;
+        let mut session = bsc_session(&[unverified, url]);
+        session.signers = test_signers();
+        session.settings.strategy_execution.engine = engine;
+        let contract = format!("{:?}", raw_config(false).contract);
+        let rows = session
+            .raw_mint(
+                "bsc",
+                &contract,
+                "mint(uint256)",
+                vec!["1".into()],
+                "0",
+                false,
+                "LIVE",
+                None,
+                false,
+                None,
+                None,
+                None,
+                Some(200_000),
+                Default::default(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(*unverified_methods.lock().unwrap(), ["eth_chainId"]);
+        let sent = sends.lock().unwrap();
+        assert_eq!(sent.len(), 2, "{engine:?}: {rows:?}");
+        for raw in sent.iter() {
+            let envelope = TxEnvelope::decode_2718(&mut raw.as_ref()).unwrap();
+            assert!(matches!(envelope, TxEnvelope::Eip1559(_)));
+            assert_eq!(envelope.chain_id(), Some(56));
+        }
+        if engine == ExecutionEngine::Legacy {
+            assert_eq!(chain_checks.load(std::sync::atomic::Ordering::SeqCst), 1);
+        }
+    }
 }

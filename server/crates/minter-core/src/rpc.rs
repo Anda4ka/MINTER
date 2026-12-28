@@ -548,9 +548,56 @@ impl RpcClient {
 
     pub async fn chain_id(&self) -> Result<u64> {
         let result = self.call_hedged("eth_chainId", json!([])).await?;
+        Self::parse_chain_id(&result)
+    }
+
+    fn parse_chain_id(result: &serde_json::Value) -> Result<u64> {
         let hex_str = result.as_str().context("chainId not a string")?;
         u64::from_str_radix(hex_str.strip_prefix("0x").unwrap_or(hex_str), 16)
             .context("invalid chainId")
+    }
+
+    /// Restrict this client to endpoints that each report the expected chain.
+    pub async fn for_verified_chain(mut self, expected: u64) -> Result<Self> {
+        anyhow::ensure!(expected != 0, "Expected chainId must be nonzero");
+        self.urls.truncate(self.tuning.max_nodes);
+        let mut checks = tokio::task::JoinSet::new();
+        for (index, url) in self.urls.iter().cloned().enumerate() {
+            let client = self.client.clone();
+            let id = self
+                .next_id
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let timeout = self.tuning.call_timeout;
+            checks.spawn(async move {
+                let response = tokio::time::timeout(
+                    timeout,
+                    Self::rpc_call_with_client(client, url, id, "eth_chainId", json!([])),
+                )
+                .await;
+                let matches = matches!(
+                    response,
+                    Ok(Ok(result)) if Self::parse_chain_id(&result).is_ok_and(|id| id == expected)
+                );
+                (index, matches)
+            });
+        }
+        let mut verified = vec![false; self.urls.len()];
+        while let Some(check) = checks.join_next().await {
+            if let Ok((index, matches)) = check {
+                verified[index] = matches;
+            }
+        }
+        self.urls = self
+            .urls
+            .into_iter()
+            .zip(verified)
+            .filter_map(|(url, matches)| matches.then_some(url))
+            .collect();
+        anyhow::ensure!(
+            !self.urls.is_empty(),
+            "No RPC endpoint verified for expected chainId {expected}"
+        );
+        Ok(self)
     }
 
     pub async fn nonce(&self, address: &Address) -> Result<u64> {
