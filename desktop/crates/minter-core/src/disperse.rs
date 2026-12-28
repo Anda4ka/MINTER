@@ -169,6 +169,7 @@ pub async fn run_disperse(
 
     let mut gas_limit = gas_limit;
     let mut results = Vec::with_capacity(destinations.len());
+    let mut remaining_balance = balance;
 
     for dest in destinations {
         if *dest == from_addr {
@@ -193,20 +194,11 @@ pub async fn run_disperse(
         );
 
         if config.dry_run {
-            // eth_call-style balance check is enough for dry path
-            if balance < config.amount + gas_cost_one {
-                results.push(MintResult {
-                    address: *dest,
-                    tx_hash: None,
-                    status: WalletStatus::Failed,
-                    gas_used: None,
-                    block_number: None,
-                    error: Some(format!(
-                        "insufficient balance for amount+gas (have {})",
-                        fmt_eth(balance)
-                    )),
-                });
-            } else {
+            let after_transfer = remaining_balance
+                .checked_sub(config.amount)
+                .and_then(|remaining| remaining.checked_sub(gas_cost_one));
+            if let Some(remaining) = after_transfer {
+                remaining_balance = remaining;
                 crate::rlog!("  DRY RUN OK");
                 results.push(MintResult {
                     address: *dest,
@@ -215,6 +207,18 @@ pub async fn run_disperse(
                     gas_used: Some(gas_limit),
                     block_number: None,
                     error: None,
+                });
+            } else {
+                results.push(MintResult {
+                    address: *dest,
+                    tx_hash: None,
+                    status: WalletStatus::Failed,
+                    gas_used: None,
+                    block_number: None,
+                    error: Some(format!(
+                        "insufficient balance for amount+gas (remaining {})",
+                        fmt_eth(remaining_balance)
+                    )),
                 });
             }
             // still advance logical nonce for dry summary consistency
