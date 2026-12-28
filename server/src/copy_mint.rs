@@ -44,7 +44,14 @@ struct Budget {
 }
 
 impl Budget {
-    fn eligible(&self, cfg: &Config, hash: &str, quantity: u32, now: Instant) -> Vec<usize> {
+    fn eligible(
+        &self,
+        cfg: &Config,
+        hash: &str,
+        quantity: u32,
+        now: Instant,
+        present: impl Fn(usize) -> bool,
+    ) -> Vec<usize> {
         if self.seen.contains(hash)
             || self
                 .last
@@ -55,7 +62,9 @@ impl Budget {
         self.per_wallet
             .iter()
             .enumerate()
-            .filter_map(|(i, &used)| (used + quantity <= cfg.per_wallet_cap).then_some(i))
+            .filter_map(|(i, &used)| {
+                (present(i) && used + quantity <= cfg.per_wallet_cap).then_some(i)
+            })
             .take(((cfg.total_cap - self.used) / quantity) as usize)
             .collect()
     }
@@ -269,7 +278,11 @@ pub fn spawn(state: Arc<AppState>) {
                 );
                 crate::state::cached_rpc(&state, &cfg.chain, urls)
             };
-            let issue = poll(&state, &rpc, &cfg, id, next).await.err();
+            let result = poll(&state, &rpc, &cfg, id, next).await;
+            if result == Ok(true) {
+                timer.reset_immediately();
+            }
+            let issue = result.err();
             let mut monitor = state.copy_mint.lock();
             if monitor.run.as_ref().is_some_and(|r| r.id == id) {
                 monitor.issue = issue;
@@ -284,7 +297,7 @@ async fn poll(
     cfg: &Config,
     id: u64,
     next: Option<u64>,
-) -> Result<(), &'static str> {
+) -> Result<bool, &'static str> {
     if rpc.chain_id().await.map_err(|_| "rpcError")?
         != cfg.chain_id().map_err(|_| "chainMismatch")?
     {
@@ -293,10 +306,11 @@ async fn poll(
     let tip = rpc.block_number().await.map_err(|_| "rpcError")?;
     let Some(next) = next else {
         advance(state, id, tip.saturating_add(1));
-        return Ok(());
+        return Ok(false);
     };
     let confirmed = tip.saturating_sub(CONTEXT_DEPTH);
-    for number in next.max(confirmed.saturating_sub(MAX_BLOCKS_PER_POLL - 1))..=confirmed {
+    let last = confirmed.min(next.saturating_add(MAX_BLOCKS_PER_POLL - 1));
+    for number in next..=last {
         if state
             .copy_mint
             .lock()
@@ -304,7 +318,7 @@ async fn poll(
             .as_ref()
             .is_none_or(|r| r.id != id)
         {
-            return Ok(());
+            return Ok(false);
         }
         let tag = format!("0x{number:x}");
         let block = rpc
@@ -332,7 +346,7 @@ async fn poll(
         }
         advance(state, id, number.saturating_add(1));
     }
-    Ok(())
+    Ok(last < confirmed)
 }
 
 fn advance(state: &AppState, id: u64, next: u64) {
@@ -362,10 +376,20 @@ async fn attempt(state: &AppState, rpc: &RpcClient, cfg: &Config, id: u64, candi
             monitor.issue = Some("locked");
             return;
         }
+        let present = |i: usize| {
+            cfg.wallets
+                .get(i)
+                .is_some_and(|a| session.signers.iter().any(|s| s.address() == *a))
+        };
+        if !(0..cfg.wallets.len()).any(present) {
+            monitor.run = None;
+            monitor.issue = Some("walletsRemoved");
+            return;
+        }
         let now = Instant::now();
         let wallets = run
             .budget
-            .eligible(cfg, &event.source_tx, candidate.quantity, now);
+            .eligible(cfg, &event.source_tx, candidate.quantity, now, present);
         if wallets.is_empty() {
             return;
         }
@@ -382,7 +406,8 @@ async fn attempt(state: &AppState, rpc: &RpcClient, cfg: &Config, id: u64, candi
                 .budget
                 .per_wallet
                 .iter()
-                .all(|&n| n == cfg.per_wallet_cap)
+                .enumerate()
+                .all(|(i, &n)| !present(i) || n == cfg.per_wallet_cap)
         {
             monitor.run = None;
             monitor.issue = Some("limitReached");
@@ -505,14 +530,24 @@ mod tests {
             ..Budget::default()
         };
         let t0 = Instant::now();
-        let wallets = budget.eligible(&cfg, TX, 2, t0);
+        let all = |_| true;
+        let wallets = budget.eligible(&cfg, TX, 2, t0, all);
         assert_eq!(wallets, [0]);
         budget.reserve(TX.into(), 2, &wallets, t0);
-        assert!(budget.eligible(&cfg, "next", 1, t0).is_empty());
+        assert!(budget.eligible(&cfg, "next", 1, t0, all).is_empty());
         let t1 = t0 + Duration::from_secs(cfg.cooldown_sec);
-        assert!(budget.eligible(&cfg, TX, 1, t1).is_empty());
-        assert_eq!(budget.eligible(&cfg, "next", 1, t1), [1]);
-        assert!(budget.eligible(&cfg, "next", 2, t1).is_empty());
+        assert!(budget.eligible(&cfg, TX, 1, t1, all).is_empty());
+        assert_eq!(budget.eligible(&cfg, "next", 1, t1, all), [1]);
+        assert!(budget.eligible(&cfg, "next", 2, t1, all).is_empty());
+        // An absent wallet must not take the last slot of the total limit.
+        assert_eq!(budget.eligible(&cfg, "next", 1, t1, |i| i == 1), [1]);
+        budget.used = 0;
+        budget.per_wallet = vec![0, 0];
+        let cfg = Config {
+            total_cap: 1,
+            ..cfg
+        };
+        assert_eq!(budget.eligible(&cfg, "next", 1, t1, |i| i == 1), [1]);
     }
 
     async fn mock_rpc(
@@ -622,6 +657,173 @@ mod tests {
         );
         server.abort();
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    async fn lagging_rpc(
+        State(calls): State<Arc<parking_lot::Mutex<Vec<Value>>>>,
+        Json(req): Json<Value>,
+    ) -> Json<Value> {
+        calls.lock().push(req.clone());
+        let result = match req["method"].as_str().unwrap() {
+            "eth_chainId" => json!("0x1"),
+            // Confirmed tip is block 120.
+            "eth_blockNumber" => json!("0x7a"),
+            "eth_getBlockByNumber" => {
+                let number = req["params"][0].clone();
+                let txs = if number == "0x65" {
+                    vec![fixture_tx()]
+                } else {
+                    vec![]
+                };
+                json!({ "number": number, "hash": BLOCK, "transactions": txs })
+            }
+            "eth_getTransactionReceipt" => fixture_receipt(),
+            "eth_getCode" => json!("0x6000"),
+            "eth_estimateGas" => json!("0x12345"),
+            other => panic!("unexpected RPC method: {other}"),
+        };
+        Json(json!({"jsonrpc": "2.0", "id": req["id"], "result": result}))
+    }
+
+    struct Harness {
+        state: AppState,
+        cfg: Config,
+        rpc: RpcClient,
+        calls: Arc<parking_lot::Mutex<Vec<Value>>>,
+        server: tokio::task::JoinHandle<()>,
+    }
+
+    impl Harness {
+        async fn start(name: &str, per_wallet_cap: u32) -> Self {
+            let dir = std::env::temp_dir().join(format!(
+                "minter-copy-mint-{name}-{}-{}",
+                std::process::id(),
+                crate::state::now_unix_ms()
+            ));
+            std::fs::create_dir_all(&dir).unwrap();
+            let state = AppState::new(Arc::new(crate::host::NullHost), dir.clone());
+            let cfg = {
+                let mut session = state.session.lock();
+                *session = minter_core::api::Session::with_paths(
+                    dir.join("vault"),
+                    dir.join("config"),
+                    dir.join("env"),
+                );
+                session.unlock("test").unwrap();
+                for key in ["01", "02"] {
+                    let signer: minter_core::Signer = key.repeat(32).parse().unwrap();
+                    session.signers.push(signer);
+                }
+                Config {
+                    watch: vec![WATCH.parse().unwrap()],
+                    wallets: session.signers.iter().map(|s| s.address()).collect(),
+                    per_wallet_cap,
+                    ..Config::default()
+                }
+            };
+            state.copy_mint.lock().config = Some(cfg.clone());
+            super::start(&state, "").unwrap();
+            let calls = Arc::new(parking_lot::Mutex::new(Vec::new()));
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let rpc = RpcClient::new(vec![format!("http://{}", listener.local_addr().unwrap())]);
+            let app = Router::new()
+                .route("/", post(lagging_rpc))
+                .with_state(calls.clone());
+            let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+            Self {
+                state,
+                cfg,
+                rpc,
+                calls,
+                server,
+            }
+        }
+
+        async fn poll(&self, next: u64) -> Result<bool, &'static str> {
+            poll(&self.state, &self.rpc, &self.cfg, 1, Some(next)).await
+        }
+
+        fn next_block(&self) -> u64 {
+            let monitor = self.state.copy_mint.lock();
+            monitor.run.as_ref().unwrap().next_block.unwrap()
+        }
+
+        fn params(&self, method: &str) -> Vec<Value> {
+            self.calls
+                .lock()
+                .iter()
+                .filter(|req| req["method"] == method)
+                .map(|req| req["params"][0].clone())
+                .collect()
+        }
+
+        fn remove_wallet(&self, index: usize) {
+            let removed = self.cfg.wallets[index];
+            self.state
+                .session
+                .lock()
+                .signers
+                .retain(|s| s.address() != removed);
+        }
+    }
+
+    impl Drop for Harness {
+        fn drop(&mut self) {
+            self.server.abort();
+            let dir = path(&self.state);
+            let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+        }
+    }
+
+    #[tokio::test]
+    async fn lag_is_read_in_batches_from_the_cursor_without_skipping_blocks() {
+        let h = Harness::start("lag", 2).await;
+        assert_eq!(h.poll(101).await, Ok(true));
+        assert_eq!(h.next_block(), 109);
+        assert_eq!(h.params("eth_getBlockByNumber").len(), 8);
+        assert_eq!(h.poll(109).await, Ok(true));
+        assert_eq!(h.poll(117).await, Ok(false));
+        assert_eq!(h.next_block(), 121);
+        let expected: Vec<Value> = (101..=120).map(|n| json!(format!("0x{n:x}"))).collect();
+        assert_eq!(h.params("eth_getBlockByNumber"), expected);
+        let status = status(&h.state).unwrap();
+        assert_eq!(status.events.len(), 1);
+        assert_eq!(status.events[0].results.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn removed_wallet_is_skipped_without_spending_its_budget() {
+        let h = Harness::start("removed", 1).await;
+        h.remove_wallet(0);
+        h.poll(101).await.unwrap();
+        let remaining = format!("{:?}", h.cfg.wallets[1]);
+        let status = status(&h.state).unwrap();
+        assert_eq!(status.used, 1);
+        assert_eq!(status.events[0].status, "completed");
+        assert_eq!(status.events[0].results.len(), 1);
+        assert_eq!(status.events[0].results[0].address, remaining);
+        assert_eq!(status.events[0].results[0].gas_used, Some(0x12345));
+        // Every wallet still in the vault is at its cap.
+        assert!(!status.running);
+        assert_eq!(status.issue, Some("limitReached"));
+        let estimates = h.params("eth_estimateGas");
+        assert_eq!(estimates.len(), 1);
+        assert_eq!(estimates[0]["from"], remaining);
+        assert!(h.params("eth_sendRawTransaction").is_empty());
+    }
+
+    #[tokio::test]
+    async fn removing_every_wallet_stops_the_monitor_without_spending_budget() {
+        let h = Harness::start("all-removed", 1).await;
+        h.remove_wallet(0);
+        h.remove_wallet(1);
+        h.poll(101).await.unwrap();
+        let status = status(&h.state).unwrap();
+        assert!(!status.running);
+        assert_eq!(status.issue, Some("walletsRemoved"));
+        assert_eq!(status.used, 0);
+        assert!(status.events.is_empty());
+        assert!(h.params("eth_estimateGas").is_empty());
     }
 
     #[test]
