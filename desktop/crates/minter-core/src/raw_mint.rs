@@ -3,6 +3,7 @@ use anyhow::{Context, Result};
 
 use crate::abi::*;
 use crate::gas;
+use crate::nonce;
 use crate::rpc::RpcClient;
 use crate::sign::*;
 use crate::types::*;
@@ -86,7 +87,23 @@ pub async fn run_raw_mint(
                 return vec![];
             }
         };
-    let chain_id = rpc.chain_id().await.unwrap_or(1);
+    let chain_id = match rpc.chain_id().await {
+        Ok(id) => id,
+        Err(_) if config.dry_run => 1,
+        Err(e) => {
+            return signers
+                .iter()
+                .map(|s| MintResult {
+                    address: s.address(),
+                    tx_hash: None,
+                    status: WalletStatus::Failed,
+                    gas_used: None,
+                    block_number: None,
+                    error: Some(format!("chain_id: {e}")),
+                })
+                .collect();
+        }
+    };
 
     crate::rlog!("\nSummary:");
     crate::rlog!("  Contract:  {:?}", config.contract);
@@ -121,7 +138,12 @@ pub async fn run_raw_mint(
                 }
             }
 
-            let nonce = match rpc.nonce(&addr).await {
+            let mut wallet_nonce = nonce::lock(chain_id, addr, config.dry_run).await;
+            let nonce = match rpc
+                .nonce(&addr)
+                .await
+                .and_then(|n| wallet_nonce.next_nonce(n))
+            {
                 Ok(n) => n,
                 Err(e) => {
                     return MintResult {
@@ -196,7 +218,7 @@ pub async fn run_raw_mint(
             };
 
             print!("  Sending...");
-            let tx_hash = match rpc.race_send(&raw).await {
+            let tx_hash = match wallet_nonce.broadcast(&rpc, nonce, &raw).await {
                 Ok(h) => {
                     crate::rlog!(" OK {}", shorten_hash(&h));
                     h
@@ -213,6 +235,7 @@ pub async fn run_raw_mint(
                     };
                 }
             };
+            drop(wallet_nonce);
 
             print!("  Receipt...");
             match rpc.wait_for_receipt(&tx_hash, 120).await {

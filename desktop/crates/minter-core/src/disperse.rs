@@ -4,6 +4,7 @@ use alloy_primitives::{Address, Bytes, U256};
 use anyhow::{bail, Context, Result};
 
 use crate::gas;
+use crate::nonce::{self, WalletNonce};
 use crate::rpc::RpcClient;
 use crate::sign::*;
 use crate::sweep::fmt_eth;
@@ -150,7 +151,12 @@ pub async fn run_disperse(
             .collect();
     }
 
-    let mut nonce = match rpc.nonce(&from_addr).await {
+    let mut wallet_nonce = nonce::lock(chain_id, from_addr, config.dry_run).await;
+    let mut nonce = match rpc
+        .nonce(&from_addr)
+        .await
+        .and_then(|n| wallet_nonce.next_nonce(n))
+    {
         Ok(n) => n,
         Err(e) => {
             return destinations
@@ -227,6 +233,7 @@ pub async fn run_disperse(
         }
 
         let mut send_result = try_send_native(
+            &mut wallet_nonce,
             from,
             rpc,
             chain_id,
@@ -254,6 +261,7 @@ pub async fn run_disperse(
                 );
                 gas_limit = bumped;
                 send_result = try_send_native(
+                    &mut wallet_nonce,
                     from,
                     rpc,
                     chain_id,
@@ -436,6 +444,7 @@ async fn resolve_native_transfer_gas(
 }
 
 async fn try_send_native(
+    wallet_nonce: &mut WalletNonce,
     from: &Signer,
     rpc: &RpcClient,
     chain_id: u64,
@@ -458,7 +467,7 @@ async fn try_send_native(
     };
     let (raw, _hash) =
         sign_transaction(from, &tx).map_err(|e| format!("sign: {e}"))?;
-    rpc.race_send(&raw)
+    wallet_nonce.broadcast(rpc, nonce, &raw)
         .await
         .map_err(|e| e.to_string())
 }

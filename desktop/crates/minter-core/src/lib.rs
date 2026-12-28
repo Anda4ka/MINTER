@@ -16,6 +16,7 @@ pub mod progress;
 pub mod proxy;
 pub mod disperse;
 pub mod raw_mint;
+mod nonce;
 pub mod rpc;
 pub mod settings;
 pub mod sign;
