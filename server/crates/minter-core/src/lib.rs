@@ -29,6 +29,7 @@ pub mod abi;
 pub mod amount;
 pub mod api;
 pub mod auth_cache;
+pub mod autodetect;
 pub mod batch;
 pub mod calendar;
 pub mod copy_mint;
