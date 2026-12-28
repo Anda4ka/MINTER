@@ -1,13 +1,15 @@
 //! Raw Mint auto-detect: from a contract address (or a mint site URL) work out
 //! which call mints, what it costs and which stages exist. Read-only: nothing
-//! here signs or broadcasts. This file is identical in the desktop and server
-//! trees.
+//! here signs or broadcasts.
 
 use std::future::Future;
+use std::io;
 use std::net::IpAddr;
+use std::sync::Arc;
 
 use alloy_primitives::{Address, B256, U256, address};
 use anyhow::{Context, Result, bail};
+use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -1015,6 +1017,37 @@ pub async fn detect_input<R: ChainReader>(
     detect_best(rpc, chain, &candidates, opts, true).await
 }
 
+fn is_public_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(ip) => {
+            let [a, b, c, _] = ip.octets();
+            !(ip.is_loopback()
+                || ip.is_private()
+                || ip.is_link_local()
+                || ip.is_multicast()
+                || matches!(
+                    (a, b, c),
+                    (0 | 240..=255, _, _)
+                        | (100, 64..=127, _)
+                        | (192, 0, 0 | 2)
+                        | (192, 88, 99)
+                        | (198, 18 | 19, _)
+                        | (198, 51, 100)
+                        | (203, 0, 113)
+                ))
+        }
+        IpAddr::V6(ip) => {
+            let [a, b, ..] = ip.segments();
+            // Only global unicast, excluding special-purpose, 6to4 and documentation ranges.
+            matches!(a, 0x2000..=0x3fff)
+                && !matches!(
+                    (a, b),
+                    (0x2001, 0..=0x1ff | 0xdb8) | (0x2002, _) | (0x3fff, 0..=0x0fff)
+                )
+        }
+    }
+}
+
 fn is_public_web_url(url: &reqwest::Url) -> bool {
     if !matches!(url.scheme(), "http" | "https") {
         return false;
@@ -1022,20 +1055,70 @@ fn is_public_web_url(url: &reqwest::Url) -> bool {
     let Some(host) = url.host_str() else {
         return false;
     };
-    let host = host.trim_start_matches('[').trim_end_matches(']');
-    match host.parse::<IpAddr>() {
-        Ok(IpAddr::V4(ip)) => {
-            !(ip.is_loopback() || ip.is_private() || ip.is_link_local() || ip.is_unspecified())
+    match host.trim_start_matches('[').trim_end_matches(']').parse() {
+        Ok(ip) => is_public_ip(ip),
+        Err(_) => {
+            let host = host.trim_end_matches('.');
+            !(host == "localhost" || host.ends_with(".localhost"))
         }
-        Ok(IpAddr::V6(ip)) => {
-            !(ip.is_loopback()
-                || ip.is_unspecified()
-                || ip.is_unique_local()
-                || ip.is_unicast_link_local()
-                || ip.to_ipv4_mapped().is_some())
-        }
-        Err(_) => !(host.eq_ignore_ascii_case("localhost") || host.ends_with(".localhost")),
     }
+}
+
+struct SystemDns;
+
+impl Resolve for SystemDns {
+    fn resolve(&self, name: Name) -> Resolving {
+        Box::pin(async move {
+            let addrs = tokio::net::lookup_host((name.as_str(), 0))
+                .await?
+                .collect::<Vec<_>>();
+            Ok(Box::new(addrs.into_iter()) as Addrs)
+        })
+    }
+}
+
+struct PublicDns<R>(R);
+
+impl<R: Resolve> Resolve for PublicDns<R> {
+    fn resolve(&self, name: Name) -> Resolving {
+        let resolving = self.0.resolve(name);
+        Box::pin(async move {
+            let addrs: Vec<_> = resolving.await?.collect();
+            if addrs.is_empty() {
+                return Err(io::Error::new(
+                    io::ErrorKind::NotFound,
+                    "mint site DNS returned no addresses",
+                )
+                .into());
+            }
+            if addrs.iter().any(|addr| !is_public_ip(addr.ip())) {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "mint site DNS returned a non-public address",
+                )
+                .into());
+            }
+            Ok(Box::new(addrs.into_iter()) as Addrs)
+        })
+    }
+}
+
+fn mint_site_client(resolver: impl Resolve + 'static) -> reqwest::ClientBuilder {
+    reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(12))
+        .user_agent("Mozilla/5.0 (compatible; MINTER)")
+        // A proxy could resolve the hostname itself, bypassing our resolver.
+        .no_proxy()
+        .dns_resolver(Arc::new(PublicDns(resolver)))
+        .redirect(reqwest::redirect::Policy::custom(|a| {
+            if !is_public_web_url(a.url()) {
+                a.error("mint site redirect must target a public http(s) address")
+            } else if a.previous().len() < 5 {
+                a.follow()
+            } else {
+                a.stop()
+            }
+        }))
 }
 
 async fn fetch_text(client: &reqwest::Client, url: reqwest::Url) -> Result<(reqwest::Url, String)> {
@@ -1080,17 +1163,7 @@ pub async fn candidates_from_url(url: &str) -> Result<Vec<Address>> {
     if !in_url.is_empty() {
         return Ok(in_url);
     }
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(12))
-        .user_agent("Mozilla/5.0 (compatible; MINTER)")
-        .redirect(reqwest::redirect::Policy::custom(|a| {
-            if a.previous().len() < 5 && is_public_web_url(a.url()) {
-                a.follow()
-            } else {
-                a.stop()
-            }
-        }))
-        .build()?;
+    let client = mint_site_client(SystemDns).build()?;
     let (base, html) = fetch_text(&client, parsed).await.context(
         "could not read the mint site (it may block bots) — paste the contract address instead",
     )?;
