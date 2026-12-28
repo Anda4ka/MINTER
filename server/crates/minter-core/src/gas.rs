@@ -17,7 +17,9 @@ pub fn calculate_fees(
     base_fee: U256,
     network_priority: U256,
 ) -> Result<(U256, U256)> {
-    match params.mode {
+    anyhow::ensure!(base_fee <= U256::from(u128::MAX), "invalid base fee");
+    anyhow::ensure!(params.base_fee_multiplier.is_finite() && params.base_fee_multiplier >= 0.0, "invalid base multiplier");
+    let (fee, tip) = match params.mode {
         GasMode::Manual => {
             let mf = params.max_fee.context("manual mode requires max_fee")?;
             let pf = params
@@ -32,19 +34,19 @@ pub fn calculate_fees(
             if mf.is_zero() {
                 bail!("max fee must be greater than zero");
             }
-            Ok((floor_max_fee(mf, base_fee, pf), pf))
+            (floor_max_fee(mf, base_fee, pf), pf)
         }
         GasMode::Hybrid => {
             let pf = params
                 .priority_fee
                 .context("hybrid mode requires priority_fee")?;
             let mf = params.max_fee.unwrap_or_else(|| {
-                mul_bps(base_fee, multiplier_to_bps(params.base_fee_multiplier)) + pf
+                mul_bps(base_fee, multiplier_to_bps(params.base_fee_multiplier)).saturating_add(pf)
             });
             if mf < pf {
                 bail!("max fee cannot be lower than priority fee");
             }
-            Ok((floor_max_fee(mf, base_fee, pf), pf))
+            (floor_max_fee(mf, base_fee, pf), pf)
         }
         GasMode::Auto => {
             // Bound the network-derived tip (see MAX_AUTO_PRIORITY_FEE_WEI).
@@ -52,14 +54,16 @@ pub fn calculate_fees(
                 .priority_fee
                 .unwrap_or_else(|| network_priority.min(U256::from(MAX_AUTO_PRIORITY_FEE_WEI)));
             let mf = params.max_fee.unwrap_or_else(|| {
-                mul_bps(base_fee, multiplier_to_bps(params.base_fee_multiplier)) + pf
+                mul_bps(base_fee, multiplier_to_bps(params.base_fee_multiplier)).saturating_add(pf)
             });
             if mf < pf {
                 bail!("max fee cannot be lower than priority fee");
             }
-            Ok((floor_max_fee(mf, base_fee, pf), pf))
+            (floor_max_fee(mf, base_fee, pf), pf)
         }
-    }
+    };
+    anyhow::ensure!(fee <= U256::from(u128::MAX) && tip <= fee, "invalid gas fees");
+    Ok((fee, tip))
 }
 
 /// Nodes reject the tx if maxFeePerGas < block baseFee. Always cover the

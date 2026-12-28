@@ -251,7 +251,6 @@ async fn probe_rpc(
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct SettingsDto {
-    alchemy_api_key: String,
     /// Masked hint only (last 4); empty if no key stored.
     alchemy_masked: String,
     rpc_urls: String,
@@ -276,7 +275,6 @@ struct SettingsDto {
 impl SettingsDto {
     fn from_session(s: &Session) -> Self {
         Self {
-            alchemy_api_key: s.settings.alchemy_api_key.clone(),
             alchemy_masked: s.settings.alchemy_masked(),
             rpc_urls: s.settings.rpc_urls.clone(),
             rpc_url_ethereum: s.settings.rpc_url_ethereum.clone(),
@@ -418,11 +416,10 @@ async fn sweep_eth(
     chain: String,
     destination: String,
     dry_run: bool,
-    confirm: String,
 ) -> Result<Vec<minter_core::SweepResultRow>, String> {
     let session = state.session.lock().clone();
     session
-        .sweep_eth(&chain, &destination, dry_run, &confirm)
+        .sweep_eth(&chain, &destination, dry_run)
         .await
         .map_err(|e| e.to_string())
 }
@@ -433,11 +430,10 @@ async fn sweep_nfts(
     contract: String,
     destination: String,
     dry_run: bool,
-    confirm: String,
 ) -> Result<Vec<minter_core::SweepResultRow>, String> {
     let session = state.session.lock().clone();
     session
-        .sweep_nfts(&contract, &destination, dry_run, &confirm)
+        .sweep_nfts(&contract, &destination, dry_run)
         .await
         .map_err(|e| e.to_string())
 }
@@ -449,7 +445,6 @@ struct RunMintInput {
     quantity: Option<u32>,
     dry_run: Option<bool>,
     phase_index: Option<usize>,
-    confirm: Option<String>,
     /// Selected vault addresses (if empty/absent → all wallets).
     wallet_addresses: Option<Vec<String>>,
     /// RPC chain override (ethereum, base, …).
@@ -525,8 +520,6 @@ async fn run_mint(
         wallet_quantities: input.wallet_quantities,
         skip_estimate_on_open: input.skip_estimate_on_open,
     };
-    // Confirm string ignored by core (mint starts without typed CONFIRM).
-    let confirm = input.confirm.unwrap_or_default();
     // Reset one-shot first-confirm gate for this run
     state.mint_first_confirm.store(false, Ordering::SeqCst);
     let beep = session.settings.beep;
@@ -538,7 +531,7 @@ async fn run_mint(
     let cancel = state.mint_cancel.clone();
     cancel.store(false, Ordering::SeqCst);
     let result = session
-        .run_opensea_mint_cancellable(opts, &confirm, reporter, cancel)
+        .run_opensea_mint_cancellable(opts, reporter, cancel)
         .await;
     state.mint_running.store(false, Ordering::SeqCst);
     result.map_err(|e| {
@@ -731,7 +724,6 @@ struct RawMintInput {
     params: Option<Vec<String>>,
     value_eth: Option<String>,
     dry_run: Option<bool>,
-    confirm: Option<String>,
     /// Selected vault addresses (if empty/absent → all wallets).
     wallet_addresses: Option<Vec<String>>,
 }
@@ -750,7 +742,6 @@ async fn raw_mint(
             input.params.unwrap_or_default(),
             input.value_eth.as_deref().unwrap_or("0"),
             input.dry_run.unwrap_or(true),
-            input.confirm.as_deref().unwrap_or(""),
             input.wallet_addresses,
         )
         .await

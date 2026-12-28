@@ -106,7 +106,7 @@ fn session(rpcs: &[&MockRpc]) -> Session {
     session
         .env
         .insert("RPC_URLS_ETHEREUM".into(), urls.join(","));
-    session.signers.push(Signer::random());
+    session.signers = [Signer::random()].into();
     session
 }
 
@@ -116,7 +116,7 @@ async fn session_rejects_zero_destination_without_rpc() {
     let session = session(&[&rpc]);
     for dry_run in [true, false] {
         let error = session
-            .sweep_eth("ethereum", ZERO, dry_run, "")
+            .sweep_eth("ethereum", ZERO, dry_run)
             .await
             .unwrap_err();
         assert!(error.to_string().contains("zero address"));
@@ -146,7 +146,7 @@ async fn session_requires_known_network_without_rpc() {
     let session = session(&[&rpc]);
     for (chain, expected) in [("  ", "Network required"), ("unknown", "Unknown network")] {
         let error = session
-            .sweep_eth(chain, DESTINATION, true, "")
+            .sweep_eth(chain, DESTINATION, true)
             .await
             .unwrap_err();
         assert!(error.to_string().contains(expected), "{error}");
@@ -177,7 +177,7 @@ async fn dry_run_uses_only_confirmed_rpc_and_does_not_broadcast() {
     let wrong = MockRpc::start("0x2105").await;
     let confirmed = MockRpc::start("0x1").await;
     let rows = session(&[&wrong, &confirmed])
-        .sweep_eth("ethereum", DESTINATION, true, "")
+        .sweep_eth("ethereum", DESTINATION, true)
         .await
         .unwrap();
     assert_eq!(rows.len(), 1);
@@ -199,7 +199,7 @@ async fn live_sweep_uses_confirmed_rpc_and_signs_for_requested_chain() {
     let wrong = MockRpc::start("0x2105").await;
     let confirmed = MockRpc::start("0x1").await;
     let rows = session(&[&wrong, &confirmed])
-        .sweep_eth("ethereum", DESTINATION, false, "")
+        .sweep_eth("ethereum", DESTINATION, false)
         .await
         .unwrap();
     assert_eq!(rows.len(), 1);
@@ -239,7 +239,7 @@ async fn sweep_fails_without_confirmed_rpc() {
     let base = MockRpc::start("0x2105").await;
     let polygon = MockRpc::start("0x89").await;
     let error = session(&[&base, &polygon])
-        .sweep_eth("ethereum", DESTINATION, false, "")
+        .sweep_eth("ethereum", DESTINATION, false)
         .await
         .unwrap_err()
         .to_string();

@@ -856,6 +856,8 @@ async fn parity_standard_over_real_rpc_client_confirms_by_receipt() {
         match method {
             "eth_chainId" => json!({"jsonrpc":"2.0","id":1,"result":"0x1"}),
             "eth_getTransactionCount" => json!({"jsonrpc":"2.0","id":1,"result":"0x0"}),
+            // No reward field below. The fallback must ask this network for a tip.
+            "eth_maxPriorityFeePerGas" => json!({"jsonrpc":"2.0","id":1,"result":"0x59682f00"}),
             "eth_feeHistory" => json!({
                 "jsonrpc":"2.0","id":1,
                 "result": {"baseFeePerGas": [format!("0x{:x}", 10u128 * GWEI)]}

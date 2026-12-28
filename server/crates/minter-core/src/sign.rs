@@ -34,12 +34,13 @@ pub fn sign_create_transaction(
     signer: &alloy::signers::local::LocalSigner<k256::ecdsa::SigningKey>,
     tx: &BuiltCreate,
 ) -> Result<(Bytes, B256)> {
+    let (fee, tip) = checked_fees(tx.max_fee, tx.max_priority_fee)?;
     let mut eip1559 = alloy::consensus::TxEip1559 {
         chain_id: tx.chain_id,
         nonce: tx.nonce,
         gas_limit: tx.gas_limit,
-        max_fee_per_gas: tx.max_fee.saturating_to::<u128>(),
-        max_priority_fee_per_gas: tx.max_priority_fee.saturating_to::<u128>(),
+        max_fee_per_gas: fee,
+        max_priority_fee_per_gas: tip,
         to: alloy::primitives::TxKind::Create,
         value: U256::ZERO,
         input: tx.init_code.clone().into(),
@@ -59,14 +60,13 @@ pub fn sign_transaction(
     signer: &alloy::signers::local::LocalSigner<k256::ecdsa::SigningKey>,
     tx: &BuiltTx,
 ) -> Result<(Bytes, B256)> {
+    let (fee, tip) = checked_fees(tx.max_fee, tx.max_priority_fee)?;
     let mut eip1559 = alloy::consensus::TxEip1559 {
         chain_id: tx.chain_id,
         nonce: tx.nonce,
         gas_limit: tx.gas_limit,
-        // Saturate instead of `to::<u128>()`, which panics on overflow. Fees never
-        // legitimately exceed u128, but a bad RPC fee value must not crash signing.
-        max_fee_per_gas: tx.max_fee.saturating_to::<u128>(),
-        max_priority_fee_per_gas: tx.max_priority_fee.saturating_to::<u128>(),
+        max_fee_per_gas: fee,
+        max_priority_fee_per_gas: tip,
         to: alloy::primitives::TxKind::Call(tx.to),
         value: tx.value,
         input: tx.data.clone().into(),
@@ -93,4 +93,20 @@ pub fn shorten_hash(hash: &B256) -> String {
 pub fn shorten_address(addr: &Address) -> String {
     let hex = hex::encode(addr.as_slice());
     format!("{}...{}", &hex[..6], &hex[hex.len() - 4..])
+}
+
+fn checked_fees(fee: U256, tip: U256) -> Result<(u128, u128)> {
+    anyhow::ensure!(tip <= fee, "priority exceeds max fee");
+    Ok((
+        u128::try_from(fee).context("max fee exceeds u128")?,
+        u128::try_from(tip).context("priority exceeds u128")?,
+    ))
+}
+
+#[test]
+fn reject_fee_overflow_before_signing() {
+    let max = U256::from(u128::MAX);
+    assert_eq!(checked_fees(max, max).unwrap(), (u128::MAX, u128::MAX));
+    assert!(checked_fees(max + U256::from(1), max).is_err());
+    assert!(checked_fees(max, U256::MAX).is_err());
 }

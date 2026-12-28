@@ -101,6 +101,8 @@ fn base_logic(sends: Arc<Mutex<Vec<Bytes>>>) -> RpcLogic {
         use serde_json::json;
         match method {
             "eth_chainId" => json!({"jsonrpc":"2.0","id":1,"result":"0x1"}),
+            // No reward field below. The fallback must ask this network for a tip.
+            "eth_maxPriorityFeePerGas" => json!({"jsonrpc":"2.0","id":1,"result":"0x59682f00"}),
             "eth_feeHistory" => json!({
                 "jsonrpc":"2.0","id":1,
                 "result": {"baseFeePerGas": ["0x2540be400"]}

@@ -8,7 +8,9 @@ pub fn calculate_fees(
     base_fee: U256,
     network_priority: U256,
 ) -> Result<(U256, U256)> {
-    match params.mode {
+    anyhow::ensure!(base_fee <= U256::from(u128::MAX), "invalid base fee");
+    anyhow::ensure!(params.base_fee_multiplier.is_finite() && params.base_fee_multiplier >= 0.0, "invalid base multiplier");
+    let (fee, tip) = match params.mode {
         GasMode::Manual => {
             let mf = params.max_fee.context("manual mode requires max_fee")?;
             let pf = params
@@ -17,33 +19,33 @@ pub fn calculate_fees(
             if mf < pf {
                 bail!("max fee cannot be lower than priority fee");
             }
-            Ok((mf, pf))
+            (mf, pf)
         }
         GasMode::Hybrid => {
             let pf = params
                 .priority_fee
                 .context("hybrid mode requires priority_fee")?;
             let mf = params.max_fee.unwrap_or_else(|| {
-                base_fee * U256::from((params.base_fee_multiplier * 100.0) as u64) / U256::from(100)
-                    + pf
+                (base_fee * U256::from((params.base_fee_multiplier * 100.0) as u64) / U256::from(100)).saturating_add(pf)
             });
             if mf < pf {
                 bail!("max fee cannot be lower than priority fee");
             }
-            Ok((mf, pf))
+            (mf, pf)
         }
         GasMode::Auto => {
             let pf = params.priority_fee.unwrap_or(network_priority);
             let mf = params.max_fee.unwrap_or_else(|| {
-                base_fee * U256::from((params.base_fee_multiplier * 100.0) as u64) / U256::from(100)
-                    + pf
+                (base_fee * U256::from((params.base_fee_multiplier * 100.0) as u64) / U256::from(100)).saturating_add(pf)
             });
             if mf < pf {
                 bail!("max fee cannot be lower than priority fee");
             }
-            Ok((mf, pf))
+            (mf, pf)
         }
-    }
+    };
+    anyhow::ensure!(fee <= U256::from(u128::MAX) && tip <= fee, "invalid gas fees");
+    Ok((fee, tip))
 }
 
 #[cfg(test)]
@@ -140,4 +142,15 @@ mod tests {
         env.insert("MAX_RETRIES".into(), "0".into());
         assert_eq!(max_retries_from_env(&env), 20);
     }
+}
+
+pub fn bump_fee_bps(fee: U256, bps: u64) -> U256 {
+    let scaled = fee.saturating_mul(U256::from(bps));
+    (scaled / U256::from(10_000)).max(fee.saturating_add(U256::from(1)))
+}
+
+#[test]
+fn integer_bumps_preserve_precision() {
+    assert_eq!(bump_fee_bps(U256::from(1), 11_500), U256::from(2));
+    assert_eq!(bump_fee_bps(U256::from(10_000_000_000_000_010u64), 13_000), U256::from(13_000_000_000_000_013u64));
 }

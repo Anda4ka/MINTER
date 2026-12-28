@@ -38,6 +38,7 @@ pub mod errors;
 pub mod export;
 pub mod flashbots;
 pub mod forward;
+mod budget;
 pub mod gas;
 pub mod metrics;
 pub mod mint;
