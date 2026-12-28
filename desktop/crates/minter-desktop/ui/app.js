@@ -1709,19 +1709,27 @@ $("btn-raw-mint").addEventListener("click", async () => {
 /** @type {Array<{address:string,index:number}>} */
 let disperseWalletCache = [];
 
+function normalizeDisperseAmount(value) {
+  const amountEth = value.trim().replace(",", ".");
+  if (!/^\+?(?:\d+(?:\.\d*)?|\.\d+)$/.test(amountEth)) return null;
+  const [whole, fraction = ""] = amountEth.split(".");
+  const wei = BigInt(whole + fraction.slice(0, 18).padEnd(18, "0"));
+  return wei > 0n && wei < 2n ** 256n ? amountEth : null;
+}
+
 function updateDisperseSummary() {
   const el = $("disp-summary");
   if (!el) return;
   const to = selectedDisperseTo();
-  const amt = parseFloat(($("disp-amount")?.value || "").replace(",", ".")) || 0;
-  if (!to.length || !(amt > 0)) {
+  const amountEth = normalizeDisperseAmount($("disp-amount")?.value || "");
+  if (!to.length || amountEth === null) {
     el.textContent = "";
     return;
   }
   el.textContent = (t("disperse.summary") || "{n} recipient(s) × {amt} ETH = ~{total} ETH (+ gas)")
     .replace("{n}", String(to.length))
-    .replace("{amt}", String(amt))
-    .replace("{total}", (amt * to.length).toFixed(6));
+    .replace("{amt}", amountEth)
+    .replace("{total}", (Number(amountEth) * to.length).toFixed(6));
 }
 
 async function loadDisperseWallets() {
@@ -1816,7 +1824,7 @@ $("btn-disperse")?.addEventListener("click", async () => {
   const chain = ($("disp-chain")?.value || "").trim();
   const from = ($("disp-from")?.value || "").trim();
   const to = selectedDisperseTo();
-  const amountEth = ($("disp-amount")?.value || "").trim();
+  const amountEth = normalizeDisperseAmount($("disp-amount")?.value || "");
   const dry = $("disp-dry")?.checked ?? true;
   const out = $("disp-out");
   if (!chain) {
@@ -1831,8 +1839,7 @@ $("btn-disperse")?.addEventListener("click", async () => {
     if (out) out.textContent = t("disperse.needTo") || "Select at least one destination";
     return;
   }
-  const amt = parseFloat(amountEth.replace(",", "."));
-  if (!(amt > 0)) {
+  if (amountEth === null) {
     if (out) out.textContent = t("disperse.needAmount") || "Enter amount > 0";
     return;
   }
