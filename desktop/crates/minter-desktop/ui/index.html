@@ -339,6 +339,16 @@
                   <label><span data-i18n="raw.contract">Contract</span>
                     <input type="text" id="raw-contract" placeholder="0x…" autocomplete="off" />
                   </label>
+                  <label><span data-i18n="raw.auto.url">Mint site URL (optional)</span>
+                    <input type="text" id="raw-auto-url" placeholder="https://…" autocomplete="off" />
+                  </label>
+                  <label><span data-i18n="raw.auto.qty">NFTs per wallet</span>
+                    <input type="number" id="raw-auto-qty" value="1" min="1" max="100" />
+                  </label>
+                  <div class="row actions">
+                    <button id="btn-raw-auto" type="button" data-i18n="raw.auto.run">Auto-detect</button>
+                  </div>
+                  <div id="raw-auto-result"></div>
                   <div class="row actions">
                     <button id="btn-raw-discover" type="button" data-i18n="raw.discover">Discover functions</button>
                   </div>

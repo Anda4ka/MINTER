@@ -160,7 +160,14 @@ async fn generic_paused_upcoming_and_unpriced() {
         .on(NFT, "paused()", &[], words(&[num(1)]));
     let r = detect(&paused, NFT, &[], opts(1)).await.unwrap();
     assert_eq!(r.stages[0].status, "paused");
-    assert!(r.stages[0].plan.as_ref().unwrap().check.starts_with("reverted"));
+    assert!(
+        r.stages[0]
+            .plan
+            .as_ref()
+            .unwrap()
+            .check
+            .starts_with("reverted")
+    );
 
     let later = Mock::default()
         .with_code(NFT, &["mint(uint256)", "publicSaleStartTime()"])
@@ -184,7 +191,10 @@ async fn proxy_functions_and_explorer_abi_names_are_found() {
         "mintMyToken(uint256)".to_string(),
     ];
     let r = detect(&mock, NFT, &abi, opts(1)).await.unwrap();
-    assert_eq!(r.implementation.as_deref(), Some(IMPL.to_checksum(None).as_str()));
+    assert_eq!(
+        r.implementation.as_deref(),
+        Some(IMPL.to_checksum(None).as_str())
+    );
     assert_eq!(
         r.stages[0].plan.as_ref().unwrap().function,
         "mintMyToken(uint256)"
@@ -224,7 +234,12 @@ async fn thirdweb_1155_phases() {
     let mock = Mock::default()
         .with_code(NFT, &[CLAIM_1155, "nextTokenIdToMint()"])
         .on(NFT, "nextTokenIdToMint()", &[], words(&[num(1)]))
-        .on(NFT, "claimCondition(uint256)", &[id(0)], words(&[num(4), num(3)]))
+        .on(
+            NFT,
+            "claimCondition(uint256)",
+            &[id(0)],
+            words(&[num(4), num(3)]),
+        )
         .on(
             NFT,
             "getClaimConditionById(uint256,uint256)",
@@ -346,10 +361,7 @@ fn url_parsing() {
     assert_eq!(rank_addresses(scan_addresses(&page)), [NFT, IMPL]);
     let html = r#"<script src="/a.js"></script><script src="https://cdn.other/b.js"></script>"#;
     let base = reqwest::Url::parse("https://mint.example/x").unwrap();
-    assert_eq!(
-        script_sources(html, &base),
-        [base.join("/a.js").unwrap()]
-    );
+    assert_eq!(script_sources(html, &base), [base.join("/a.js").unwrap()]);
 }
 
 #[tokio::test]
@@ -357,13 +369,6 @@ async fn address_inside_url_needs_no_fetch() {
     let url = format!("https://mint.example/{NFT:?}");
     assert_eq!(candidates_from_url(&url).await.unwrap(), [NFT]);
     assert!(candidates_from_url("http://10.0.0.1/").await.is_err());
-}
-
-#[test]
-fn wallet_placeholder_resolves_per_wallet() {
-    let base = vec![WALLET_PLACEHOLDER.to_string(), "1".to_string()];
-    let out = crate::raw_mint::params_for_wallet(&base, &HashMap::new(), WALLET).unwrap();
-    assert_eq!(out, [format!("{WALLET:?}"), "1".into()]);
 }
 
 // ─── Recorded mainnet data ──────────────────────────────────────────────────
@@ -487,7 +492,10 @@ async fn recorded_thirdweb_erc721_claim() {
     assert_eq!(r.kind, "thirdweb-erc721");
     assert!(r.implementation.is_some());
     let s = &r.stages[0];
-    assert_eq!((s.status.as_str(), s.price_eth.as_deref()), ("live", Some("0.2")));
+    assert_eq!(
+        (s.status.as_str(), s.price_eth.as_deref()),
+        ("live", Some("0.2"))
+    );
     let p = s.plan.as_ref().unwrap();
     assert_eq!(p.function, CLAIM_721);
     assert_eq!(p.params[0], WALLET_PLACEHOLDER);

@@ -703,6 +703,21 @@ async fn measure_latency(
 }
 
 #[tauri::command]
+async fn detect_raw_mint(
+    state: State<'_, Arc<AppState>>,
+    chain: String,
+    contract: String,
+    url: String,
+    quantity: u64,
+) -> Result<minter_core::autodetect::DetectReport, String> {
+    let session = state.session.lock().clone();
+    session
+        .detect_raw_mint(&chain, &contract, &url, quantity)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 async fn discover_raw_functions(
     state: State<'_, Arc<AppState>>,
     contract: String,
@@ -1103,6 +1118,7 @@ pub fn run() {
             check_eligibility,
             check_eligibility_wallets,
             measure_latency,
+            detect_raw_mint,
             discover_raw_functions,
             raw_mint,
             disperse,

@@ -2063,7 +2063,6 @@ impl Session {
         contract: &str,
         url: &str,
         quantity: u64,
-        wallet: Option<&str>,
     ) -> Result<crate::autodetect::DetectReport> {
         let chain = chain.trim();
         let rpc = self.rpc_client_for_chain(chain)?;
@@ -2079,9 +2078,7 @@ impl Session {
             quantity,
             now: chrono::Utc::now().timestamp().max(0) as u64,
             // Dry runs use a real wallet so per-wallet limits apply.
-            from: wallet
-                .and_then(|w| w.trim().parse().ok())
-                .or_else(|| self.signers.first().map(|s| s.address())),
+            from: self.signers.first().map(|s| s.address()),
         };
         crate::autodetect::detect_input(&rpc, chain, contract, url, opts).await
     }

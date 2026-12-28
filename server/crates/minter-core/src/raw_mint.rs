@@ -984,6 +984,14 @@ mod wallet_params_tests {
     }
 
     #[test]
+    fn wallet_placeholder_resolves_per_wallet() {
+        let addr = Address::repeat_byte(3);
+        let base = vec!["{wallet}".to_string(), "1".to_string()];
+        let out = params_for_wallet(&base, &HashMap::new(), addr).unwrap();
+        assert_eq!(out, [format!("{addr:?}"), "1".into()]);
+    }
+
+    #[test]
     fn bunker_wl_signature_encodes() {
         let proof: Vec<String> = (0..14)
             .map(|i| format!("0x{:064x}", i + 1))

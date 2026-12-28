@@ -187,9 +187,7 @@ async fn simulate<R: ChainReader>(rpc: &R, plan: &MintPlan, from: Address) -> Re
         format!("{from:?}"),
         json!({ "balance": "0x3635c9adc5dea0000000" }),
     );
-    let first = rpc
-        .request("eth_call", json!([tx, "latest", funded]))
-        .await;
+    let first = rpc.request("eth_call", json!([tx, "latest", funded])).await;
     match first {
         Ok(_) => Ok(()),
         Err(e) if e.to_string().to_ascii_lowercase().contains("revert") => Err(e),
@@ -205,7 +203,9 @@ async fn check<R: ChainReader>(rpc: &R, mut plan: MintPlan, from: Address) -> Mi
         Ok(()) => "ok".into(),
         Err(e) => {
             let full = e.to_string();
-            let msg: String = full.chars().take(160).collect();
+            // The node's own error follows the transport wrapping.
+            let reason = full.rsplit(" error: ").next().unwrap_or(&full);
+            let msg: String = reason.chars().take(160).collect();
             if full.to_ascii_lowercase().contains("revert") {
                 format!("reverted: {msg}")
             } else {
@@ -332,7 +332,8 @@ async fn detect_seadrop<R: ChainReader>(
     if let Ok(data) = view(rpc, SEADROP, "getTokenGatedAllowedTokens(address)", &arg).await {
         for token in address_array(&data).into_iter().take(5) {
             let args = [format!("{nft:?}"), format!("{token:?}")];
-            let Ok(d) = view(rpc, SEADROP, "getTokenGatedDrop(address,address)", &args).await else {
+            let Ok(d) = view(rpc, SEADROP, "getTokenGatedDrop(address,address)", &args).await
+            else {
                 continue;
             };
             let mut s = stage("token-gated", opts.now, word_u64(&d, 2), word_u64(&d, 3));
@@ -700,7 +701,7 @@ async fn detect_generic<R: ChainReader>(
             s.status = "unknown".into();
         }
         if let Some(p) = &chosen {
-            if p.check != "ok" && s.status == "live" {
+            if p.check != "ok" && !matches!(s.status.as_str(), "upcoming" | "paused") {
                 report.warnings.push(format!(
                     "{} did not pass the dry run — check function and price",
                     p.function
@@ -839,7 +840,20 @@ pub async fn detect_best<R: ChainReader>(
         } else {
             Vec::new()
         };
-        match detect(rpc, nft, &abi, opts).await {
+        let mut result = detect(rpc, nft, &abi, opts).await;
+        // A proxy's verified ABI usually lives on its implementation.
+        if let Ok(r) = &result
+            && use_explorer
+            && matches!(r.kind.as_str(), "generic" | "unknown")
+            && r.stages.iter().all(|s| s.plan.is_none())
+            && let Some(implementation) = r.implementation.as_ref().and_then(|a| a.parse().ok())
+        {
+            let abi = crate::raw_mint::explorer_abi(chain, &implementation).await;
+            if !abi.is_empty() {
+                result = detect(rpc, nft, &abi, opts).await;
+            }
+        }
+        match result {
             Ok(r) => found.push(r),
             Err(e) => last_error = Some(e),
         }
