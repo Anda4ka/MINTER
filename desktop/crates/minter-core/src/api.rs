@@ -1,6 +1,7 @@
 //! High-level API for CLI and desktop UIs.
 
 use std::collections::HashMap;
+use std::ops::DerefMut;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -445,61 +446,46 @@ impl Session {
     }
 
     /// Probe configured RPC URLs (up to 5).
-    pub async fn probe_rpc(&mut self) -> Result<Vec<RpcProbeResult>> {
-        // Always refresh env from settings before probe
-        for (k, v) in self.settings.to_env_map() {
-            self.env.insert(k, v);
-        }
-        let urls = collect_rpc_urls(&self.env);
+    ///
+    /// `session` locks the shared session. The lock is not held while waiting on
+    /// the network, and only the RPC status is written back, unless the RPC
+    /// configuration changed in the meantime.
+    pub async fn probe_rpc<G>(session: impl Fn() -> G) -> Result<Vec<RpcProbeResult>>
+    where
+        G: DerefMut<Target = Session>,
+    {
+        let urls = session().probe_urls();
         if urls.is_empty() {
-            self.rpc_status = "—".into();
-            self.network_label = "Not selected".into();
             bail!(
                 "No RPC configured — open Settings and set Alchemy API key or custom RPC URLs"
             );
         }
-        let mut out = Vec::new();
-        for url in urls.iter().take(5) {
-            let short = short_url(url);
-            let client = RpcClient::new(vec![url.clone()]);
-            let start = Instant::now();
-            match client.chain_id().await {
-                Ok(id) => {
-                    let ms = start.elapsed().as_millis() as u64;
-                    out.push(RpcProbeResult {
-                        url_short: short,
-                        ok: true,
-                        chain_id: Some(id),
-                        latency_ms: Some(ms),
-                        error: None,
-                    });
-                }
-                Err(e) => {
-                    out.push(RpcProbeResult {
-                        url_short: short,
-                        ok: false,
-                        chain_id: None,
-                        latency_ms: None,
-                        error: Some(e.to_string()),
-                    });
-                }
-            }
+        let out = probe_urls(&urls).await;
+        let mut live = session();
+        if live.probe_urls() == urls {
+            live.apply_probe(&out);
         }
-        let ok_count = out.iter().filter(|r| r.ok).count();
-        if ok_count > 0 {
-            let best = out
-                .iter()
-                .filter(|r| r.ok)
-                .min_by_key(|r| r.latency_ms.unwrap_or(u64::MAX));
-            if let Some(b) = best {
-                let cid = b.chain_id.unwrap_or(0);
-                self.rpc_status = format!("OK {}ms", b.latency_ms.unwrap_or(0));
-                self.network_label = chain_id_label(cid);
-            }
+        Ok(out)
+    }
+
+    fn probe_urls(&self) -> Vec<String> {
+        let mut env = self.env.clone();
+        env.extend(self.settings.to_env_map());
+        collect_rpc_urls(&env)
+    }
+
+    fn apply_probe(&mut self, results: &[RpcProbeResult]) {
+        let best = results
+            .iter()
+            .filter(|r| r.ok)
+            .min_by_key(|r| r.latency_ms.unwrap_or(u64::MAX));
+        if let Some(b) = best {
+            let cid = b.chain_id.unwrap_or(0);
+            self.rpc_status = format!("OK {}ms", b.latency_ms.unwrap_or(0));
+            self.network_label = chain_id_label(cid);
         } else {
             self.rpc_status = "failed".into();
         }
-        Ok(out)
     }
 
     pub fn max_retries(&self) -> u32 {
@@ -1557,6 +1543,37 @@ impl Default for MintOptions {
     }
 }
 
+async fn probe_urls(urls: &[String]) -> Vec<RpcProbeResult> {
+    let mut out = Vec::new();
+    for url in urls.iter().take(5) {
+        let short = short_url(url);
+        let client = RpcClient::new(vec![url.clone()]);
+        let start = Instant::now();
+        match client.chain_id().await {
+            Ok(id) => {
+                let ms = start.elapsed().as_millis() as u64;
+                out.push(RpcProbeResult {
+                    url_short: short,
+                    ok: true,
+                    chain_id: Some(id),
+                    latency_ms: Some(ms),
+                    error: None,
+                });
+            }
+            Err(e) => {
+                out.push(RpcProbeResult {
+                    url_short: short,
+                    ok: false,
+                    chain_id: None,
+                    latency_ms: None,
+                    error: Some(e.to_string()),
+                });
+            }
+        }
+    }
+    out
+}
+
 /// Human network label from configured RPCs (never "from Settings").
 fn network_label_from_settings(settings: &Settings) -> String {
     if !settings.has_rpc() {
@@ -1946,5 +1963,98 @@ fn short_url(url: &str) -> String {
         format!("{}...{}", &url[..30], &url[url.len() - 8..])
     } else {
         url.to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Mutex;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    fn temp_session(tag: &str) -> (Session, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("minter-probe-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let session = Session::with_paths(
+            dir.join("keys.vault"),
+            dir.join("config.json"),
+            dir.join(".env"),
+        );
+        (session, dir)
+    }
+
+    /// Probes a local RPC and runs `during` on the shared session after the RPC
+    /// has answered, before the probe stores its result.
+    async fn probe_while(session: &Mutex<Session>, during: impl FnOnce(&mut Session)) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        session.lock().unwrap().settings.rpc_urls =
+            format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            stream.read(&mut [0; 4096]).await.unwrap();
+            let body = r#"{"jsonrpc":"2.0","id":1,"result":"0x2105"}"#;
+            let response = format!(
+                "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            stream.write_all(response.as_bytes()).await.unwrap();
+        });
+
+        let locks = std::cell::Cell::new(0);
+        let during = std::cell::Cell::new(Some(during));
+        let results = Session::probe_rpc(|| {
+            let mut live = session.lock().unwrap();
+            locks.set(locks.get() + 1);
+            if locks.get() == 2 {
+                during.take().unwrap()(&mut live);
+            }
+            live
+        })
+        .await
+        .unwrap();
+        assert!(results[0].ok);
+        assert_eq!(locks.get(), 2);
+    }
+
+    #[tokio::test]
+    async fn wallet_deleted_during_probe_stays_deleted() {
+        let (mut session, dir) = temp_session("delete");
+        session.unlock("test-password").unwrap();
+        let doomed = session.add_key(&format!("0x{}", "11".repeat(32))).unwrap();
+        let kept = session.add_key(&format!("0x{}", "22".repeat(32))).unwrap();
+        let session = Mutex::new(session);
+
+        probe_while(&session, |live| live.remove_wallet(&doomed).unwrap()).await;
+
+        let live = session.lock().unwrap();
+        let wallets: Vec<String> = live.list_wallets().into_iter().map(|w| w.address).collect();
+        assert_eq!(wallets, vec![kept]);
+        assert!(live.rpc_status.starts_with("OK "));
+        assert_eq!(live.network_label, "Base");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn probe_result_is_dropped_when_rpc_config_changed() {
+        let (session, dir) = temp_session("reconfigure");
+        let session = Mutex::new(session);
+        let mut expected = None;
+
+        probe_while(&session, |live| {
+            let mut settings = live.settings.clone();
+            settings.rpc_urls = "http://127.0.0.1:1".into();
+            live.apply_settings(settings);
+            expected = Some((live.rpc_status.clone(), live.network_label.clone()));
+        })
+        .await;
+
+        let live = session.lock().unwrap();
+        assert_eq!(
+            Some((live.rpc_status.clone(), live.network_label.clone())),
+            expected
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
