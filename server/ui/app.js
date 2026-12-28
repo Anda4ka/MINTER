@@ -4419,7 +4419,10 @@ function pushRawRecent(entry) {
 
 function applyRawTemplate(tpl) {
   if (!tpl) return;
-  if (tpl.chain && $("raw-chain")) $("raw-chain").value = tpl.chain;
+  if (tpl.chain && $("raw-chain")) {
+    $("raw-chain").value = tpl.chain;
+    clearRawAutoOnChainChange();
+  }
   if (tpl.preset) setRawPreset(tpl.preset);
   if (tpl.qty != null && $("raw-qty")) $("raw-qty").value = tpl.qty;
   if (tpl.contract != null && $("raw-contract")) {
@@ -4455,6 +4458,7 @@ function applyRawTemplate(tpl) {
   if (tpl.openPollMs != null && $("raw-open-poll-ms")) {
     $("raw-open-poll-ms").value = String(tpl.openPollMs);
   }
+  invalidateRawAuto();
   scheduleRawProbe();
   if (tpl.proofsUrl) {
     loadRawProofsFromUrl(tpl.proofsUrl);
@@ -4845,7 +4849,55 @@ function updateRawFnHint() {
 
 // ── Raw Mint auto-detect ──
 const SEADROP_ADDRESS = "0x00005ea00ac477b1030ce78506496e8c2de24bf5";
-let rawAutoNft = "";
+let rawAutoRequest = null;
+let rawAutoApplied = null;
+
+function rawAutoSource() {
+  return {
+    chain: rawSelectedChain(),
+    url: $("raw-auto-url").value.trim(),
+    contract: $("raw-contract").value.trim(),
+    quantity: Math.max(1, parseInt($("raw-qty").value || "1", 10) || 1),
+  };
+}
+
+function isCurrentRawAuto(request) {
+  if (rawAutoRequest !== request) return false;
+  const { chain, url, contract, quantity } = rawAutoSource();
+  const source = request.source;
+  return chain === source.chain && url === source.url &&
+    contract === source.contract && quantity === source.quantity;
+}
+
+function clearRawAuto() {
+  rawAutoRequest = null;
+  $("raw-auto-result").textContent = "";
+  $("btn-raw-auto").disabled = false;
+}
+
+function invalidateRawAuto() {
+  if (rawAutoRequest && !isCurrentRawAuto(rawAutoRequest)) clearRawAuto();
+}
+
+function clearRawAutoOnChainChange() {
+  invalidateRawAuto();
+  if (!rawAutoApplied || rawAutoApplied.chain === rawSelectedChain()) return;
+  rawAutoApplied = null;
+  for (const id of ["raw-contract", "raw-fn-select", "raw-fn", "raw-params", "raw-value",
+    "raw-at-ts", "raw-at", "raw-proofs-file"]) {
+    $(id).value = "";
+  }
+  rawWalletParams = null;
+  $("raw-proofs-status").textContent = "";
+  updateRawFnHint();
+  syncRawAtPreview();
+  updateRawWalletSummary();
+  setRawStatus("", null);
+}
+
+function rawAutoRunIsCurrent(applied) {
+  return !applied || (applied === rawAutoApplied && applied.chain === rawSelectedChain());
+}
 
 function rawAutoStageLine(s) {
   const parts = [`${s.name} · ${t("raw.auto." + s.status)}`];
@@ -4858,7 +4910,7 @@ function rawAutoStageLine(s) {
   return parts.join(" · ");
 }
 
-function renderRawAuto(report) {
+function renderRawAuto(request, report) {
   const box = $("raw-auto-result");
   box.textContent = "";
   const line = (text, cls) => {
@@ -4881,7 +4933,7 @@ function renderRawAuto(report) {
     btn.type = "button";
     btn.className = "ghost-btn";
     btn.textContent = `${t("raw.auto.use")}: ${s.name}`;
-    btn.addEventListener("click", () => applyRawAuto(report, s));
+    btn.addEventListener("click", () => applyRawAuto(request, report, s));
     box.appendChild(btn);
   }
   if (report.otherFunctions.length) {
@@ -4893,7 +4945,11 @@ function renderRawAuto(report) {
   for (const w of report.warnings) line(w);
 }
 
-function applyRawAuto(report, stage) {
+function applyRawAuto(request, report, stage) {
+  if (!isCurrentRawAuto(request)) {
+    invalidateRawAuto();
+    return;
+  }
   const plan = stage.plan;
   setRawPreset("custom");
   $("raw-contract").value = plan.target;
@@ -4902,6 +4958,8 @@ function applyRawAuto(report, stage) {
   $("raw-params").value = plan.params.join(", ");
   $("raw-value").value = plan.valueEth;
   $("raw-at-ts").value = stage.status === "upcoming" && stage.startTime ? String(stage.startTime) : "";
+  request.source.contract = $("raw-contract").value.trim();
+  rawAutoApplied = { chain: request.source.chain, url: request.source.url, nft: report.contract };
   // Proofs left over from another drop would override the detected params.
   rawWalletParams = null;
   $("raw-proofs-file").value = "";
@@ -4915,12 +4973,16 @@ function applyRawAuto(report, stage) {
 }
 
 $("btn-raw-auto").addEventListener("click", async () => {
+  clearRawAutoOnChainChange();
   const box = $("raw-auto-result");
-  const chain = rawSelectedChain();
-  const url = $("raw-auto-url").value.trim();
-  let contract = $("raw-contract").value.trim();
+  const source = rawAutoSource();
+  const { chain, url, quantity } = source;
+  let contract = source.contract;
   // After "use" the field holds SeaDrop, not the collection.
-  if (contract.toLowerCase() === SEADROP_ADDRESS) contract = rawAutoNft;
+  if (contract.toLowerCase() === SEADROP_ADDRESS) {
+    contract = rawAutoApplied?.url === url ? rawAutoApplied.nft : "";
+  }
+  clearRawAuto();
   if (!chain) {
     box.textContent = t("raw.needChain") || "Select network first";
     return;
@@ -4929,19 +4991,27 @@ $("btn-raw-auto").addEventListener("click", async () => {
     box.textContent = t("raw.auto.need");
     return;
   }
+  const request = { source };
+  rawAutoRequest = request;
   box.textContent = t("raw.auto.busy");
   $("btn-raw-auto").disabled = true;
   try {
-    const quantity = Math.max(1, parseInt($("raw-qty").value || "1", 10) || 1);
     const report = await invoke("detect_raw_mint", { chain, contract, url, quantity });
-    rawAutoNft = report.contract;
-    renderRawAuto(report);
+    if (isCurrentRawAuto(request)) renderRawAuto(request, report);
   } catch (e) {
-    box.textContent = String(e);
+    if (isCurrentRawAuto(request)) box.textContent = String(e);
   } finally {
-    $("btn-raw-auto").disabled = false;
+    if (rawAutoRequest === request) {
+      if (isCurrentRawAuto(request)) $("btn-raw-auto").disabled = false;
+      else clearRawAuto();
+    }
   }
 });
+
+for (const id of ["raw-contract", "raw-auto-url", "raw-qty"]) {
+  $(id).addEventListener("input", invalidateRawAuto);
+  $(id).addEventListener("change", invalidateRawAuto);
+}
 
 $("btn-raw-discover").addEventListener("click", async () => {
   const chain = rawSelectedChain();
@@ -5492,6 +5562,8 @@ $("btn-raw-mint")?.addEventListener("click", async () => {
 });
 
 async function runRawMintOnce() {
+  clearRawAutoOnChainChange();
+  const applied = rawAutoApplied;
   const chain = rawSelectedChain();
   const contract = $("raw-contract").value.trim();
   const preset = rawPreset();
@@ -5546,6 +5618,7 @@ async function runRawMintOnce() {
       `${fn} · ${valueEth} ETH`,
     ],
   });
+  if (!rawAutoRunIsCurrent(applied)) return;
   if (!liveGate.ok) {
     setRawStatus("Cancelled", null);
     return;
@@ -5604,6 +5677,8 @@ $("btn-raw-sniper")?.addEventListener("click", async () => {
 });
 
 async function runRawSniperOnce() {
+  clearRawAutoOnChainChange();
+  const applied = rawAutoApplied;
   const chain = rawSelectedChain();
   const contract = ($("raw-contract")?.value || "").trim();
   const preset = rawPreset();
@@ -5632,6 +5707,7 @@ async function runRawSniperOnce() {
   // Balance filter
   if ($("raw-filter-balance")?.checked) {
     wallets = await filterRawWalletsByBalance(wallets);
+    if (!rawAutoRunIsCurrent(applied)) return;
     if (!wallets.length) {
       setRawStatus(t("raw.balNone") || "No funded wallets", "is-error");
       return;
@@ -5699,12 +5775,14 @@ async function runRawSniperOnce() {
     ],
     okLabel: t("raw.confirmGo") || "Arm LIVE",
   });
+  if (!rawAutoRunIsCurrent(applied)) return;
   if (!liveGate.ok) {
     setRawStatus(t("raw.statusIdle") || "Cancelled", null);
     return;
   }
 
   await attachRawSniperEvents();
+  if (!rawAutoRunIsCurrent(applied)) return;
   seedRawResultsFromWallets(wallets);
   setRawStatus(
     (t("raw.sniperRunning") || "Armed…") + ` · ${wallets.length} w · qty ${qty}`,
@@ -5908,6 +5986,7 @@ $("raw-tpl-paste")?.addEventListener("click", async () => {
       return;
     }
     if ($("raw-contract")) $("raw-contract").value = m[0];
+    invalidateRawAuto();
     setRawStatus((t("raw.pasteOk") || "Pasted") + ": " + shortAddr(m[0]), "is-fire");
     scheduleRawProbe();
   } catch (e) {
@@ -5918,6 +5997,7 @@ $("btn-raw-probe")?.addEventListener("click", () => runRawProbe());
 $("raw-contract")?.addEventListener("input", scheduleRawProbe);
 $("raw-contract")?.addEventListener("change", scheduleRawProbe);
 $("raw-chain")?.addEventListener("change", () => {
+  clearRawAutoOnChainChange();
   rawBalanceMap = new Map();
   scheduleRawProbe();
 });
