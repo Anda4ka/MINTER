@@ -203,7 +203,9 @@ pub fn start(state: &AppState, confirm: &str) -> Result<Status, String> {
     if !cfg.dry_run && cfg.allow.is_empty() {
         return Err("Live copy mint requires a contract allowlist".into());
     }
-    minter_core::safety_policy::ensure_live_confirm(true, cfg.dry_run, confirm)?;
+    if !cfg.dry_run && !minter_core::live_confirm_word_ok(confirm) {
+        return Err("copy.liveConfirmRequired".into());
+    }
     let per_wallet = vec![0; cfg.wallets.len()];
     monitor.next_id += 1;
     monitor.used = 0;
@@ -649,6 +651,10 @@ mod tests {
         state.copy_mint.lock().config = Some(cfg);
         assert!(!status(&state).unwrap().running);
         assert!(start(&state, "").is_err());
+        assert_eq!(
+            start(&state, "wrong").err().as_deref(),
+            Some("copy.liveConfirmRequired")
+        );
         assert!(start(&state, "LIVE").unwrap().running);
         state.session.lock().lock();
         on_vault_lock(&state);

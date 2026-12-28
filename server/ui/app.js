@@ -1501,7 +1501,8 @@ async function copyMintAction(cmd, args) {
     copyPending = false;
     renderCopyMint(state);
   } catch (e) {
-    showToast(String(e), "warn");
+    const message = e?.message ?? String(e);
+    showToast(message === "copy.liveConfirmRequired" ? t(message) : message, "warn");
     copyPending = false;
     await refreshCopyMint();
   }
