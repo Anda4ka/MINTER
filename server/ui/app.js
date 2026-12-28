@@ -9369,9 +9369,34 @@ let osRules = [];
 /** @type {Map<string, {state:string, msg:string, at:number}>} */
 const osBuySt = new Map();
 const osSniped = new Set();
-/** Tokens whose order is confirmed dead (filled elsewhere / cancelled / reverted):
+/** Orders confirmed dead (filled elsewhere / cancelled / reverted):
  *  the sniper must not spend ticks on them and the book greys them out. */
 const osDeadOrders = new Set();
+
+function osBuyChain(chain) {
+  return String(chain || "").trim().toLowerCase() || "robinhood";
+}
+
+function osBuyKey(row) {
+  const contract = String(row.contract || "").trim().toLowerCase();
+  const scope = contract
+    ? ["contract", contract]
+    : ["collection", osLastSlug, osBuyOrderHash(row)];
+  return JSON.stringify([osBuyChain(row.chain), scope, String(row.tokenId)]);
+}
+
+function osBuyOrderHash(row) {
+  return String(row.orderHash || "").toLowerCase();
+}
+
+function osBuyOrderKey(row, key = osBuyKey(row)) {
+  return JSON.stringify([key, osBuyOrderHash(row)]);
+}
+
+function osBuyStatus(row) {
+  const key = osBuyKey(row);
+  return osBuySt.get(key) || osBuySt.get(osBuyOrderKey(row, key));
+}
 let osBuyerBal = "";
 let osGasGwei = "";
 let osTraitBrowse = false;
@@ -9528,7 +9553,7 @@ function osErrFatal(msg) {
 function osSniperVerdict(row) {
   const live = osRules.filter((r) => r.on);
   if (!live.length) return { kind: "", text: "" };
-  if (osDeadOrders.has(String(row.tokenId)))
+  if (osDeadOrders.has(osBuyOrderKey(row)))
     return { kind: "skip", text: "FAILED (Ignored) · DEAD / EXPIRED" };
   const tagged = (row?.tags || []).length > 0;
   const relevant = live.filter((r) => osRuleTouches(row, r));
@@ -9538,8 +9563,7 @@ function osSniperVerdict(row) {
     if (needsTrait) return { kind: "skip", text: "trait miss" };
     return { kind: "", text: "" };
   }
-  const id = String(row.tokenId);
-  const st = osBuySt.get(id);
+  const st = osBuyStatus(row);
   if (st?.state === "send") return { kind: "queued", text: "SENT" };
   if (st?.state === "ok") return { kind: "ok", text: "BOUGHT" };
   const px = Number(row.priceEth);
@@ -10327,7 +10351,7 @@ function noteConfirmedSale(sale) {
   const sk = String(sale.kind || "sale").toLowerCase();
   if (sk !== "sale" && sk !== "buy" && sk !== "fill") return;
   const id = String(sale.tokenId || "");
-  if (!id || osHidden.has(id)) return;
+  if (!id) return;
   // Still in the book = not sold. A dropout without a sale is also not sold.
   if (lastOsListings.some((r) => String(r.tokenId) === id)) return;
   if (!osSeenAt.has(id) && !osLastPx.has(id)) return;
@@ -10374,7 +10398,7 @@ function osRowBadge(row, now, floor) {
 
 function osRowSig(row, now, floor) {
   const b = osRowBadge(row, now, floor);
-  const id = String(row.tokenId);
+  const orderKey = osBuyOrderKey(row);
   // NOTE: deliberately excludes the "listed 5s ago" age text — it changes
   // every second, which turned the signature comparison into "always
   // different" and forced a full innerHTML rebuild of every row on every
@@ -10385,11 +10409,12 @@ function osRowSig(row, now, floor) {
     row.rarityRank || "",
     (row.tags || []).join(","),
     row.imageUrl || "",
-    osBuyingId === row.tokenId ? "1" : "0",
+    osBuyingId != null ? "1" : "0",
     buyerWallet ? "1" : "0",
     osSniperOn ? osSniperVerdict(row).text : "",
-    osDeadOrders.has(id) ? "1" : "0",
-    osBuySt.get(id)?.state || "",
+    orderKey,
+    osDeadOrders.has(orderKey) ? "1" : "0",
+    osBuyStatus(row)?.state || "",
   ].join("|");
 }
 
@@ -10452,8 +10477,8 @@ function fillOsRowEl(div, row, now, floor) {
   const img = row.imageUrl
     ? `<img class="os-thumb" src="${escapeHtml(row.imageUrl)}" loading="lazy" decoding="async" alt="" />`
     : `<div class="os-thumb ph">#</div>`;
-  const st = osBuySt.get(id);
-  const dead = osDeadOrders.has(id);
+  const st = osBuyStatus(row);
+  const dead = osDeadOrders.has(osBuyOrderKey(row));
   const flash = !row._sold && now - osListingBorn(row) < OS_FLASH_MS;
   let cls = "os-row osx-row";
   if (row._sold) cls += " is-sold";
@@ -10516,17 +10541,18 @@ function fillOsRowEl(div, row, now, floor) {
     buy.disabled = st?.state === "err" ? false : busy;
     buy.title = st?.state === "err" && st.msg ? st.msg.slice(0, 160) : buyerWallet ? "Enter / 1–9" : t("osbuy.pinFirst");
     buy.addEventListener("click", () => {
-      const now = osBuySt.get(String(row.tokenId));
+      const current = div._osRow;
+      const now = osBuyStatus(current);
       if (now?.state === "err") {
         if (osErrFatal(now.msg)) {
-          showOsErrPop(row.tokenId);
+          showOsErrPop(current);
           return;
         }
         // transient failure — RETRY clears the stuck error state
-        osBuySt.delete(String(row.tokenId));
+        osBuySt.delete(osBuyOrderKey(current));
       }
       if (now?.state === "send" || now?.state === "ok") return;
-      buyOsListingRow(div._osRow);
+      buyOsListingRow(current);
     });
     actions.appendChild(buy);
   } else if (!row._sold && dead) {
@@ -10535,7 +10561,7 @@ function fillOsRowEl(div, row, now, floor) {
     info.className = "os-buy-btn osx-buy is-err";
     info.textContent = "FAILED ⓘ";
     info.title = st?.msg ? st.msg.slice(0, 160) : "order dead";
-    info.addEventListener("click", () => showOsErrPop(row.tokenId));
+    info.addEventListener("click", () => showOsErrPop(div._osRow));
     actions.appendChild(info);
   }
 }
@@ -10550,14 +10576,13 @@ function renderOsListings() {
     if (now - rec.goneAt > OS_SOLD_MS) osSoldMap.delete(id);
   }
   const live = lastOsListings.filter(
-    (r) => !osHidden.has(String(r.tokenId)) && !osSoldMap.has(String(r.tokenId))
+    (r) => !osHidden.has(osBuyOrderKey(r)) && !osSoldMap.has(String(r.tokenId))
   );
   const visible = live.filter(osRowVisible);
   const show = orderedOsListings(visible);
   const soldRows = [...osSoldMap.values()]
     .filter(
       (s) =>
-        !osHidden.has(String(s.row?.tokenId)) &&
         Number(s.row?.priceEth) > 0 &&
         osRowVisible(s.row)
     )
@@ -10611,7 +10636,7 @@ function renderOsListings() {
     keep.add(key);
     let el = osRowEls.get(key);
     const rowIdx = idx++;
-    const sig = osRowSig(row, now, floor) + `|${rowIdx === osSelIdx ? 1 : 0}|${osBuySt.get(id)?.state || ""}`;
+    const sig = osRowSig(row, now, floor) + `|${rowIdx === osSelIdx ? 1 : 0}`;
     if (!el) {
       el = document.createElement("div");
       el._osRow = row;
@@ -11003,15 +11028,19 @@ async function buyOsListingRow(row, { ruleNum = 0 } = {}) {
     showToast(t("osbuy.pinFirst"), "warn");
     return;
   }
-  const id = String(row.tokenId);
-  const prev = osBuySt.get(id);
-  if (prev?.state === "send" || prev?.state === "ok") return;
+  const key = osBuyKey(row);
+  const orderKey = osBuyOrderKey(row, key);
+  if (osBuySt.has(key)) return;
   const info = osPinnedBuyerInfo();
   const w = info?.address || buyerWallet;
   const msg = $("os-snipe-msg");
   if (msg) msg.textContent = `BUY #${row.tokenId} @ ${row.priceEth} Ξ`;
   osBuyingId = row.tokenId;
-  osBuySt.set(id, { state: "send", msg: "SENDING", at: Date.now(), ruleNum });
+  const pending = {
+    state: "send", msg: "SENDING", at: Date.now(), ruleNum, orderKey, chain: osBuyChain(row.chain),
+  };
+  osBuySt.delete(orderKey);
+  osBuySt.set(key, pending);
   renderOsListings();
   try {
     const out = await invoke("buy_os_listing", {
@@ -11038,14 +11067,12 @@ async function buyOsListingRow(row, { ruleNum = 0 } = {}) {
     // backend that waits for the receipt returns the final line here — treat
     // anything without the broadcast marker as already confirmed.)
     const confirming = /broadcast — confirming/i.test(msgStr);
-    const st = osBuySt.get(id) || { at: Date.now() };
     const hm = msgStr.match(/0x[0-9a-fA-F]{64}/);
-    osBuySt.set(id, {
+    osBuySt.set(key, {
+      ...pending,
       state: confirming ? "send" : "ok",
       msg: msgStr,
-      at: st.at,
-      ruleNum,
-      hash: hm ? hm[0] : "",
+      hash: hm?.[0].toLowerCase() || "",
     });
     if (msg) msg.textContent = msgStr;
     if (!confirming) {
@@ -11063,15 +11090,16 @@ async function buyOsListingRow(row, { ruleNum = 0 } = {}) {
     }
   } catch (e) {
     const errText = String(e);
-    osBuySt.set(id, { state: "err", msg: errText, at: Date.now(), ruleNum });
+    osBuySt.delete(key);
+    osBuySt.set(orderKey, { state: "err", msg: errText, at: Date.now() });
     if (osErrFatal(errText)) {
       // Order is dead (frontrun / cancelled / reverted) or the wallet can
       // never fill it. Blacklist for the sniper, grey the row, then prune it
       // from the book so dead orders do not pile up.
-      osDeadOrders.add(id);
+      osDeadOrders.add(orderKey);
       renderOsListings();
       setTimeout(() => {
-        osHidden.add(id);
+        osHidden.add(orderKey);
         renderOsListings();
       }, 2500);
     } else {
@@ -11099,22 +11127,15 @@ async function checkOsBuyResults() {
     return;
   }
   let changed = false;
-  for (const r of rows || []) {
-    if (!r || !r.tokenId) continue;
-    const id = String(r.tokenId);
-    const st = osBuySt.get(id);
-    if (!st || st.state !== "send") continue;
-    // Match by tx hash when we have it (immune to browser/server clock
-    // skew); otherwise fall back to a generous time window — but only once
-    // the broadcast reply arrived (a SENDING row without a hash is still
-    // pre-broadcast, so no legit result can exist for it yet).
-    const sameTx =
-      st.hash && String(r.txHash || "").toLowerCase() === st.hash.toLowerCase();
-    const inWindow =
-      !st.hash && st.msg !== "SENDING" && Number(r.at || 0) + 90_000 >= st.at;
-    if (!sameTx && !inWindow) continue;
+  const results = new Map((rows || []).filter((r) => r?.txHash).map((r) => [
+    `${osBuyChain(r.chain)}:${String(r.txHash).toLowerCase()}`, r,
+  ]));
+  for (const [key, st] of osBuySt) {
+    if (st.state !== "send" || !st.hash) continue;
+    const r = results.get(`${st.chain}:${st.hash}`);
+    if (!r) continue;
     if (r.ok) {
-      osBuySt.set(id, { state: "ok", msg: String(r.message || "bought"), at: Date.now() });
+      osBuySt.set(key, { state: "ok", msg: String(r.message || "bought"), at: Date.now() });
       if (st.ruleNum) {
         const rule = osRules[st.ruleNum - 1];
         if (rule && (rule.bought || 0) < (rule.qty || 1)) {
@@ -11126,8 +11147,9 @@ async function checkOsBuyResults() {
       refreshOsBuyerBalance().catch(() => {});
       scanOsListings({ classify: false, silent: true }).catch(() => {});
     } else {
-      osBuySt.set(id, { state: "err", msg: String(r.message || "failed"), at: Date.now() });
-      if (osErrFatal(r.message)) osDeadOrders.add(id);
+      osBuySt.delete(key);
+      osBuySt.set(st.orderKey, { state: "err", msg: String(r.message || "failed"), at: Date.now() });
+      if (osErrFatal(r.message)) osDeadOrders.add(st.orderKey);
       osSniperLastError = String(r.message || "buy failed").slice(0, 140);
       showToast(String(r.message || "buy failed"), "err");
     }
@@ -11351,8 +11373,8 @@ function updateOsAges() {
 setInterval(() => {
   if (osBuyPageOpen() && !document.hidden) updateOsAges();
 }, 1000);
-function showOsErrPop(id) {
-  const st = osBuySt.get(String(id));
+function showOsErrPop(row) {
+  const st = osBuyStatus(row);
   const body = $("os-err-pop-body");
   if (!st || !body) return;
   body.textContent = st.msg || "unknown error";
@@ -12476,16 +12498,15 @@ function fireOsSniper() {
   for (const rule of osRules) {
     if (!rule.on || (rule.bought || 0) >= (rule.qty || 1)) continue;
     const hit = lastOsListings.find((row) => {
-      const id = String(row.tokenId);
-      if (osSniped.has(id) || osBuySt.get(id)?.state === "ok") return false;
+      if (osSniped.has(osBuyOrderKey(row)) || osBuyStatus(row)?.state === "ok") return false;
       return osRuleTouches(row, rule) && osSniperVerdict(row).kind === "match";
     });
     if (!hit) continue;
-    const id = String(hit.tokenId);
-    osSniped.add(id);
+    const key = osBuyKey(hit);
+    osSniped.add(osBuyOrderKey(hit, key));
     buyOsListingRow(hit, { ruleNum: osRules.indexOf(rule) + 1 })
       .then(() => {
-        if (osBuySt.get(id)?.state === "ok") {
+        if (osBuySt.get(key)?.state === "ok") {
           rule.bought = (rule.bought || 0) + 1;
           saveOsRules();
           renderOsRules();
@@ -12511,7 +12532,7 @@ function osTyping() {
 document.addEventListener("keydown", (e) => {
   if (!osBuyPageOpen() || osTyping()) return;
   const vis = orderedOsListings(
-    lastOsListings.filter((r) => !osHidden.has(String(r.tokenId)) && !osSoldMap.has(String(r.tokenId)) && osRowVisible(r))
+    lastOsListings.filter((r) => !osHidden.has(osBuyOrderKey(r)) && !osSoldMap.has(String(r.tokenId)) && osRowVisible(r))
   );
   if (e.key >= "1" && e.key <= "9") {
     const row = vis[Number(e.key) - 1];
