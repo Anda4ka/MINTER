@@ -419,13 +419,14 @@ fn security_status(state: State<'_, Arc<AppState>>) -> minter_core::SecurityStat
 #[tauri::command]
 async fn sweep_eth(
     state: State<'_, Arc<AppState>>,
+    chain: String,
     destination: String,
     dry_run: bool,
     confirm: String,
 ) -> Result<Vec<minter_core::SweepResultRow>, String> {
     let session = state.session.lock().clone();
     session
-        .sweep_eth(&destination, dry_run, &confirm)
+        .sweep_eth(&chain, &destination, dry_run, &confirm)
         .await
         .map_err(|e| e.to_string())
 }
