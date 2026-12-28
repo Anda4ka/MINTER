@@ -249,6 +249,25 @@
                 </div>
                 <div class="settings-section danger-box">
                   <h3 data-i18n="adv.sweepEth">Sweep ETH</h3>
+                  <label><span data-i18n="raw.chain">Network</span> <span class="req-star" title="required">*</span>
+                    <select id="sweep-eth-chain" required>
+                      <option value="" data-i18n="raw.chainPick">— select network —</option>
+                      <option value="ethereum">Ethereum</option>
+                      <option value="base">Base</option>
+                      <option value="polygon">Polygon</option>
+                      <option value="arbitrum">Arbitrum</option>
+                      <option value="optimism">Optimism</option>
+                      <option value="bsc">BSC</option>
+                      <option value="avalanche">Avalanche</option>
+                      <option value="blast">Blast</option>
+                      <option value="zora">Zora</option>
+                      <option value="apechain">ApeChain</option>
+                      <option value="shape">Shape</option>
+                      <option value="monad">Monad</option>
+                      <option value="megaeth">MegaETH</option>
+                      <option value="robinhood">Robinhood Chain</option>
+                    </select>
+                  </label>
                   <label>Destination <input type="text" id="sweep-eth-to" placeholder="0x…" /></label>
                   <label class="check"><input type="checkbox" id="sweep-eth-dry" checked /> Dry run</label>
                   <button id="btn-sweep-eth" class="danger-btn">Run Sweep ETH</button>

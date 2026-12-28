@@ -558,18 +558,28 @@ impl Session {
     /// `confirm` is ignored (kept for API stability; no typed CONFIRM gate).
     pub async fn sweep_eth(
         &self,
+        chain: &str,
         destination: &str,
         dry_run: bool,
         _confirm: &str,
     ) -> Result<Vec<SweepResultRow>> {
-        if self.signers.is_empty() {
-            bail!("No wallets unlocked");
-        }
         let dest: Address = destination
             .trim()
             .parse()
             .context("invalid destination address")?;
-        let rpc = self.rpc_client()?;
+        if dest == Address::ZERO {
+            bail!("destination is the zero address (0x0) — refusing to burn funds");
+        }
+        let chain = chain.trim();
+        if chain.is_empty() {
+            bail!("Network required — select a chain for Sweep ETH");
+        }
+        let expected = Self::expected_chain_id(chain)
+            .with_context(|| format!("Unknown network '{chain}' for Sweep ETH"))?;
+        if self.signers.is_empty() {
+            bail!("No wallets unlocked");
+        }
+        let rpc = self.rpc_client_for_chain(chain)?.pin_to_chain_id(expected).await?;
         let config = SweepEthConfig {
             destination: dest,
             gas: self.gas_params(),
