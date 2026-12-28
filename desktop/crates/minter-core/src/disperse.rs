@@ -155,7 +155,7 @@ pub async fn run_disperse(
     let mut nonce = match rpc
         .nonce(&from_addr)
         .await
-        .and_then(|n| wallet_nonce.next_nonce(n))
+        .map(|n| wallet_nonce.next_nonce(n))
     {
         Ok(n) => n,
         Err(e) => {

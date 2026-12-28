@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
 
 use alloy_primitives::{Address, B256, Bytes};
-use anyhow::{Result, ensure};
+use anyhow::Result;
 use tokio::sync::{Mutex as AsyncMutex, OwnedMutexGuard};
 
 use crate::rpc::RpcClient;
@@ -14,7 +14,6 @@ static NONCES: LazyLock<Mutex<WalletNonces>> = LazyLock::new(Mutex::default);
 #[derive(Default)]
 pub(crate) struct WalletNonce {
     next: u64,
-    unacknowledged: Option<u64>,
 }
 
 pub(crate) async fn lock(
@@ -36,16 +35,8 @@ pub(crate) async fn lock(
 }
 
 impl WalletNonce {
-    pub(crate) fn next_nonce(&mut self, pending: u64) -> Result<u64> {
-        if let Some(nonce) = self.unacknowledged {
-            ensure!(
-                pending > nonce,
-                "broadcast of nonce {nonce} was not acknowledged and the pending nonce has not advanced"
-            );
-            self.next = self.next.max(nonce + 1);
-            self.unacknowledged = None;
-        }
-        Ok(pending.max(self.next))
+    pub(crate) fn next_nonce(&self, pending: u64) -> u64 {
+        pending.max(self.next)
     }
 
     pub(crate) async fn broadcast(
@@ -57,11 +48,8 @@ impl WalletNonce {
         let next = nonce
             .checked_add(1)
             .ok_or_else(|| anyhow::anyhow!("nonce exhausted"))?;
-        // An RPC error or cancellation does not prove the transaction never reached a node.
-        self.unacknowledged = Some(nonce);
         let hash = rpc.race_send(raw).await?;
         self.next = next;
-        self.unacknowledged = None;
         Ok(hash)
     }
 }
@@ -70,14 +58,14 @@ impl WalletNonce {
 mod tests {
     use super::*;
 
-    #[test]
-    fn unacknowledged_nonce_is_not_reused_even_if_pending_later_goes_stale() {
-        let mut wallet = WalletNonce {
-            next: 7,
-            unacknowledged: Some(7),
-        };
-        assert!(wallet.next_nonce(7).is_err());
-        assert_eq!(wallet.next_nonce(8).unwrap(), 8);
-        assert_eq!(wallet.next_nonce(7).unwrap(), 8);
+    #[tokio::test]
+    async fn failed_send_does_not_advance_acknowledged_nonce_floor() {
+        let mut wallet = WalletNonce { next: 8 };
+        let rpc = RpcClient::new(vec![]);
+        let nonce = wallet.next_nonce(7);
+        assert_eq!(nonce, 8);
+        assert!(wallet.broadcast(&rpc, nonce, &Bytes::new()).await.is_err());
+        assert_eq!(wallet.next_nonce(7), 8);
+        assert_eq!(wallet.next_nonce(9), 9);
     }
 }

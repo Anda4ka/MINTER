@@ -142,7 +142,7 @@ pub async fn run_raw_mint(
             let nonce = match rpc
                 .nonce(&addr)
                 .await
-                .and_then(|n| wallet_nonce.next_nonce(n))
+                .map(|n| wallet_nonce.next_nonce(n))
             {
                 Ok(n) => n,
                 Err(e) => {
