@@ -79,6 +79,9 @@
                 <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M7 2v2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-2V2h-2v2H9V2H7zm12 8v10H5V10h14zM7 12v2h2v-2H7zm4 0v2h2v-2h-2zm4 0v2h2v-2h-2z"/></svg></span>
                 <span data-i18n="nav.calendar">Calendar</span>
               </button>
+              <button type="button" class="nav-item" data-page="copy-mint">
+                <span data-i18n="page.copy-mint">Copy Mint</span>
+              </button>
             </div>
             <div class="nav-group">
               <div class="nav-group-label" data-i18n="nav.group.wallets">Wallets</div>
@@ -743,6 +746,51 @@
             </div>
 
             <!-- RAW MINT -->
+            <div id="page-copy-mint" class="page hidden">
+              <p class="muted page-lead" data-i18n="copy.hint"></p>
+              <form id="copy-form" class="raw-card">
+                <fieldset id="copy-fields">
+                  <div class="raw-grid">
+                    <label><span data-i18n="raw.chain">Network</span>
+                      <select id="copy-chain"></select>
+                    </label>
+                    <label><span data-i18n="copy.price"></span>
+                      <input id="copy-price" value="0" type="text" inputmode="decimal" required />
+                    </label>
+                    <label><span data-i18n="copy.watch"></span>
+                      <textarea id="copy-watch" rows="3" spellcheck="false"></textarea>
+                    </label>
+                    <label><span data-i18n="copy.wallets"></span>
+                      <select id="copy-wallets" multiple size="4"></select>
+                    </label>
+                    <label><span data-i18n="copy.allow"></span>
+                      <textarea id="copy-allow" rows="3" spellcheck="false"></textarea>
+                    </label>
+                    <label><span data-i18n="copy.deny"></span>
+                      <textarea id="copy-deny" rows="3" spellcheck="false"></textarea>
+                    </label>
+                    <label><span data-i18n="copy.walletCap"></span>
+                      <input id="copy-wallet-cap" type="number" min="1" max="100" required />
+                    </label>
+                    <label><span data-i18n="copy.totalCap"></span>
+                      <input id="copy-total-cap" type="number" min="1" max="100" required />
+                    </label>
+                    <label><span data-i18n="copy.cooldown"></span>
+                      <input id="copy-cooldown" type="number" min="1" max="3600" required />
+                    </label>
+                    <label><input id="copy-dry" type="checkbox" checked /> <span data-i18n="copy.dry"></span></label>
+                  </div>
+                </fieldset>
+                <div class="row actions">
+                  <button id="copy-save" type="submit" data-i18n="copy.save"></button>
+                  <button id="copy-start" type="button" data-i18n="copy.start"></button>
+                  <button id="copy-stop" type="button" data-i18n="copy.stop"></button>
+                </div>
+              </form>
+              <p id="copy-status" role="status"></p>
+              <h3 data-i18n="copy.history"></h3>
+              <ul id="copy-events"></ul>
+            </div>
             <div id="page-raw" class="page hidden page-raw">
               <div class="page-subhead">
                 <h2 class="page-subhead-title" data-i18n="raw.title">Raw Mint</h2>

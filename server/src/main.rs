@@ -7,6 +7,7 @@
 
 mod calendar_daemon;
 mod commands;
+mod copy_mint;
 mod dto;
 mod files;
 mod host;
@@ -280,6 +281,7 @@ async fn run() -> anyhow::Result<()> {
     ));
     idle::spawn_idle_lock_watchdog(state.clone());
     calendar_daemon::spawn(state.clone());
+    copy_mint::spawn(state.clone());
     // MARKET: local SQLite history next to the binary + background sync.
     state.market.attach_db(&market_db::db_default_path());
     market_sync::spawn(state.clone());

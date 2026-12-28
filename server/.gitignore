@@ -5,6 +5,7 @@
 keys.vault
 opensea_keys.vault
 config.json
+copy_mint.json
 .env
 minter.env
 proxies.txt
