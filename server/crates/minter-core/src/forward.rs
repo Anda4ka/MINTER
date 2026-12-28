@@ -79,7 +79,7 @@ pub fn receipt_logs_empty(receipt: &serde_json::Value) -> bool {
         .unwrap_or(true)
 }
 
-fn collect_mint_ids(
+pub(crate) fn collect_mint_ids(
     receipt: &serde_json::Value,
     recipient: &Address,
     only_contract: Option<&Address>,

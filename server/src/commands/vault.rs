@@ -74,6 +74,7 @@ pub fn lock_vault(state: &Arc<AppState>) -> Result<String, String> {
         return Err("Cannot lock vault while a calendar scan is running — Stop it first".into());
     }
     s.lock();
+    crate::copy_mint::on_vault_lock(state);
     drop(s);
     // Server-only: uploaded key lists are cleartext on disk until the
     // operator locks up — locking takes them with it. Entries the server

@@ -53,7 +53,7 @@ const READ_ONLY_COMMANDS: &[&str] = &[
     "live_confirm_required", "should_warn_no_proxy",
     "no_proxy_warn_message", "os_buy_results",
     "flip_eth_usd", "flip_approval_status",
-    "custom_decode", "thirdweb_inspect",
+    "custom_decode", "thirdweb_inspect", "copy_mint_status",
     "os_collection_info", "os_collection_sales", "os_collection_traits",
     "os_chart_events", "os_collection_dashboard", "os_collection_activity",
     "os_depth_bids",
@@ -167,6 +167,16 @@ pub async fn dispatch(st: Arc<AppState>, cmd: &str, v: Value) -> Result<Value, S
             let (input,) = args!(v, { input: ThirdwebInspectInput });
             j!(cmds::raw::thirdweb_inspect(st, input).await?)
         }
+        "copy_mint_status" => j!(crate::copy_mint::status(st)?),
+        "copy_mint_save" => {
+            let (input,) = args!(v, { input: minter_core::copy_mint::Config });
+            j!(crate::copy_mint::save(st, input)?)
+        }
+        "copy_mint_start" => {
+            let (confirm,) = args!(v, { confirm: Option<String> });
+            j!(crate::copy_mint::start(st, confirm.as_deref().unwrap_or_default())?)
+        }
+        "copy_mint_stop" => j!(crate::copy_mint::stop(st)),
 
         // ---- OpenSea keys (Phase 4) ---------------------------------------
         "opensea_keys_status" => j!(cmds::os_keys::opensea_keys_status(st)?),

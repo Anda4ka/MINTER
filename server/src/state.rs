@@ -240,6 +240,7 @@ pub struct AppState {
     /// Transport-specific behaviour: events, confirmations, beep, reveal-folder.
     pub host: Arc<dyn Host>,
     pub session: Mutex<Session>,
+    pub copy_mint: Mutex<crate::copy_mint::Monitor>,
     /// Shared cancel flag for in-flight mint (Stop button).
     pub mint_cancel: Arc<AtomicBool>,
     /// Money-path run state: IDLE / RUNNING / RUNNING_CANCELLABLE as one atomic,
@@ -317,6 +318,7 @@ impl AppState {
         Self {
             host,
             session: Mutex::new(Session::default_paths()),
+            copy_mint: Mutex::new(crate::copy_mint::Monitor::default()),
             mint_cancel: Arc::new(AtomicBool::new(false)),
             run_state: Arc::new(AtomicU8::new(run_state::IDLE)),
             run_id: Arc::new(AtomicU64::new(0)),

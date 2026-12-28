@@ -51,6 +51,7 @@ pub fn spawn_idle_lock_watchdog(state: Arc<AppState>) {
                     continue;
                 }
                 s.lock();
+                crate::copy_mint::on_vault_lock(&state);
                 drop(s);
                 state.touch_activity();
                 eprintln!("vault auto-locked after {minutes} min idle");

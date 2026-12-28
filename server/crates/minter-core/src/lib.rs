@@ -31,6 +31,7 @@ pub mod api;
 pub mod auth_cache;
 pub mod batch;
 pub mod calendar;
+pub mod copy_mint;
 pub mod custom_contract;
 pub mod disperse;
 pub mod disperse_contract;
