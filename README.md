@@ -31,6 +31,32 @@ SQLite, and a drop calendar with on-chain stage discovery.
 - Full docs: [`server/README.md`](server/README.md) · [Русский](server/README.ru.md)
 - Quick start: build, run under [`server/minter-server.service`](server/minter-server.service), SSH-tunnel to `127.0.0.1:7777`, unlock the vault in the browser.
 
+## Recent updates
+
+- **Raw Mint (Desktop and Server):** Auto-detect the mint function, price and
+  stages for supported SeaDrop, Thirdweb and generic mint contracts. Server
+  ties detection to the active network, discards stale results when inputs or
+  the network change, and uses only RPCs with the verified `chainId` for Raw
+  Mint. Mint-site lookups block non-public IPs after DNS resolution and on
+  redirects.
+- **Copy Mint (Server):** Watch external wallets for supported public ERC-721
+  mints. Dry run is the default; live mode requires a contract allowlist and
+  explicit confirmation each time. The monitor catches up on blocks in order
+  and skips wallets removed from the vault without using their mint attempts.
+- **OS Buy (Server):** Purchase status is separate by network and collection,
+  failures are scoped to individual orders, and confirmations are matched by
+  network and transaction hash.
+- **Wallet and transaction safety (Desktop):** Sweep ETH rejects the zero
+  address, pins RPCs to the selected network by `chainId`, and asks you to
+  confirm the network and recipient before sending. Dry run uses the same
+  balance and gas checks as live, including an L1 fee reserve on supported
+  OP Stack networks. Disperse accepts `0,5` and `0.5` and tracks the remaining
+  balance across recipients in dry run. Raw Mint and Disperse coordinate live
+  nonces per wallet and network. Probe RPC no longer restores deleted wallets
+  and discards results if the RPC settings changed during the probe.
+- **Security hardening:** See [OpenSea mint safety settings](#opensea-mint-safety-settings)
+  and [Windows Desktop migration](#windows-desktop-migration) below.
+
 ## Shared DNA
 
 `crates/minter-core` in both trees comes from the same origin; the server's copy
