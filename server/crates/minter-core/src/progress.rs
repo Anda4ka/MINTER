@@ -7,9 +7,11 @@ use std::sync::Mutex;
 use crate::types::WalletStatus;
 
 /// Event emitted during mint for UI layers (JSON-friendly for Tauri).
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MintEvent {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chain: Option<String>,
     pub address: Option<String>,
     pub status: Option<String>,
     pub detail: Option<String>,
@@ -69,6 +71,13 @@ pub fn sanitize_log_text(s: &str) -> String {
 }
 
 impl MintEvent {
+    pub fn chain(chain_id: u64) -> Self {
+        Self {
+            chain: Some(chain_id.to_string()),
+            ..Self::default()
+        }
+    }
+
     pub fn message(msg: impl Into<String>) -> Self {
         Self {
             address: None,
@@ -80,6 +89,7 @@ impl MintEvent {
             phase: None,
             phase_label: None,
             verbose: false,
+            ..Self::default()
         }
     }
 
@@ -95,6 +105,7 @@ impl MintEvent {
             phase: Some(phase.into()),
             phase_label: Some(sanitize_log_text(&label.into())),
             verbose: false,
+            ..Self::default()
         }
     }
 
@@ -115,6 +126,7 @@ impl MintEvent {
             phase: None,
             phase_label: None,
             verbose: false,
+            ..Self::default()
         }
     }
 }
@@ -233,6 +245,9 @@ pub struct StdoutReporter {
 
 impl MintReporter for StdoutReporter {
     fn report(&self, event: MintEvent) {
+        if event.chain.is_some() {
+            return;
+        }
         if let Some(msg) = event.message {
             if !self.quiet {
                 println!("{}", msg);

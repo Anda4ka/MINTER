@@ -548,6 +548,7 @@ pub async fn run_scatter_mint(
         log_always(reporter.as_ref(), format!("RPC probe failed: {e}"));
     }
     let chain_id = rpc.chain_id().await.context("RPC chain id")?;
+    reporter.report(MintEvent::chain(chain_id));
     if chain_id != col.chain_id {
         log_always(
             reporter.as_ref(),

@@ -138,9 +138,7 @@ pub async fn raw_sniper(
             first_confirm: state.mint_first_confirm.clone(),
             beep,
         });
-        let cancel = state.mint_cancel.clone();
-        cancel.store(false, Ordering::SeqCst);
-        state.cancel_target.store(busy.run_id(), Ordering::SeqCst);
+        let cancel = state.arm_mint_cancel(busy.run_id());
         session
             .raw_sniper(input, cancel, Some(reporter))
             .await

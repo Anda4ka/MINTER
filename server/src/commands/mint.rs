@@ -13,6 +13,13 @@ use crate::state::{
     MintBusyGuard, MintRunSnapshot, MintSnapshotGuard, OsBuyResult, RunLabel,
 };
 
+fn mint_chain_override(chain: Option<&str>) -> Option<String> {
+    chain
+        .map(str::trim)
+        .filter(|c| !c.is_empty() && *c != "auto")
+        .map(str::to_owned)
+}
+
 pub async fn run_mint(
     state: &Arc<AppState>,
     input: RunMintInput,
@@ -20,6 +27,7 @@ pub async fn run_mint(
     let busy = MintBusyGuard::try_acquire_cancellable(&state.run_state, &state.run_id)?;
     let session = state.session.lock().clone();
     let dry_run = input.dry_run.unwrap_or(session.dry_run);
+    let chain_override = mint_chain_override(input.chain_override.as_deref());
     let snapshot = MintSnapshotGuard::start(
         state,
         &busy,
@@ -31,7 +39,7 @@ pub async fn run_mint(
             started_at: now_unix(),
             kind: crate::state::run_kind::MINT.to_string(),
         },
-        None,
+        chain_override.clone(),
     );
     let out = async {
     let wallets = input.wallet_addresses.and_then(|v| {
@@ -40,14 +48,6 @@ pub async fn run_mint(
             None
         } else {
             Some(v)
-        }
-    });
-    let chain_override = input.chain_override.and_then(|c| {
-        let t = c.trim().to_string();
-        if t.is_empty() || t == "auto" {
-            None
-        } else {
-            Some(t)
         }
     });
     // Validate at_time early for clearer UI errors
@@ -103,11 +103,7 @@ pub async fn run_mint(
         first_confirm: state.mint_first_confirm.clone(),
         beep,
     });
-    let cancel = state.mint_cancel.clone();
-    cancel.store(false, Ordering::SeqCst);
-    // Publish the run id only after the cancel flag is cleared, so a Stop that
-    // arrives from here on is matched against this run and not swallowed.
-    state.cancel_target.store(busy.run_id(), Ordering::SeqCst);
+    let cancel = state.arm_mint_cancel(busy.run_id());
     session
         .run_opensea_mint_cancellable(opts, &confirm, reporter, cancel)
         .await
@@ -179,7 +175,8 @@ pub fn mint_status(state: &Arc<AppState>) -> MintStatus {
     }
 }
 
-pub fn cancel_mint(state: &Arc<AppState>) -> Result<String, String> {
+pub fn cancel_mint(state: &Arc<AppState>, expected_run_id: Option<u64>) -> Result<String, String> {
+    let target = state.mint_cancel.lock();
     // Single load: "running?" and "cancellable?" are one atomic, so Stop can no
     // longer observe a half-published state and wrongly report a cancellable
     // run as unstoppable.
@@ -187,19 +184,20 @@ pub fn cancel_mint(state: &Arc<AppState>) -> Result<String, String> {
     if st == run_state::IDLE {
         return Ok("No mint running".into());
     }
+    let run_id = state.run_id.load(Ordering::SeqCst);
+    if expected_run_id.is_some_and(|id| id != run_id) {
+        return Err("The selected mint is no longer active; the current run was not stopped.".into());
+    }
     // Only some money paths poll the cancel token. Reporting "cancel requested"
     // for the others (raw_mint, sweeps, disperse) told the operator their funds
     // were held back while the sends carried on to completion.
     if st != run_state::RUNNING_CANCELLABLE {
         return Err("This operation cannot be stopped mid-run — it will finish on its own.".into());
     }
-    // Bind the request to the run that is live *now*. Without this, a Stop for
-    // run A that lands just after A finished cancelled the freshly started B.
-    let target = state.cancel_target.load(Ordering::SeqCst);
-    if target == 0 || target != state.run_id.load(Ordering::SeqCst) {
+    let Some((_, cancel)) = target.as_ref().filter(|(id, _)| *id == run_id) else {
         return Ok("No mint running".into());
-    }
-    state.mint_cancel.store(true, Ordering::SeqCst);
+    };
+    cancel.store(true, Ordering::SeqCst);
     Ok("Stopping… cancel requested".into())
 }
 
@@ -238,6 +236,7 @@ pub async fn run_scatter_mint(
     let busy = MintBusyGuard::try_acquire_cancellable(&state.run_state, &state.run_id)?;
     let session = state.session.lock().clone();
     let dry_run = input.dry_run.unwrap_or(session.dry_run);
+    let chain_override = mint_chain_override(input.chain_override.as_deref());
     let snapshot = MintSnapshotGuard::start(
         state,
         &busy,
@@ -247,9 +246,9 @@ pub async fn run_scatter_mint(
             slug: Some(input.slug.clone()),
             dry_run,
             started_at: now_unix(),
-            kind: crate::state::run_kind::MINT.to_string(),
+            kind: crate::state::run_kind::SCATTER.to_string(),
         },
-        None,
+        chain_override.clone(),
     );
     let out = async {
         let wallets = input.wallet_addresses.and_then(|v| {
@@ -258,14 +257,6 @@ pub async fn run_scatter_mint(
                 None
             } else {
                 Some(v)
-            }
-        });
-        let chain_override = input.chain_override.and_then(|c| {
-            let t = c.trim().to_string();
-            if t.is_empty() || t == "auto" {
-                None
-            } else {
-                Some(t)
             }
         });
         let at_time = if let Some(ref raw) = input.at_time {
@@ -316,9 +307,7 @@ pub async fn run_scatter_mint(
             first_confirm: state.mint_first_confirm.clone(),
             beep,
         });
-        let cancel = state.mint_cancel.clone();
-        cancel.store(false, Ordering::SeqCst);
-        state.cancel_target.store(busy.run_id(), Ordering::SeqCst);
+        let cancel = state.arm_mint_cancel(busy.run_id());
         session
             .run_scatter_mint_cancellable(opts, &confirm, reporter, cancel)
             .await
@@ -727,7 +716,7 @@ mod tests {
         assert_eq!(ms.kind, crate::state::run_kind::BUY);
         assert_eq!(ms.task_name.as_deref(), Some("OS BUY"));
         assert_eq!(
-            cancel_mint(&st).unwrap_err(),
+            cancel_mint(&st, None).unwrap_err(),
             "This operation cannot be stopped mid-run — it will finish on its own."
         );
     }
@@ -739,5 +728,28 @@ mod tests {
         *st.run_label.lock() = Some(RunLabel::default());
         let _g = MintBusyGuard::try_acquire(&st.run_state, &st.run_id).unwrap();
         assert_eq!(mint_status(&st).kind, crate::state::run_kind::MINT);
+    }
+
+    #[tokio::test]
+    async fn task_snapshots_keep_the_request_chain_and_distinguish_scatter() {
+        let st = Arc::new(test_state());
+        let input = || {
+            serde_json::from_value(serde_json::json!({
+                "slug": "test",
+                "chainOverride": " base ",
+                "atTime": "invalid time"
+            }))
+            .unwrap()
+        };
+
+        assert!(run_mint(&st, input()).await.is_err());
+        let mint = serde_json::to_value(mint_snapshot(&st, None)).unwrap();
+        assert_eq!(mint["chain"], "base");
+        assert_eq!(mint["kind"], "mint");
+
+        assert!(run_scatter_mint(&st, input()).await.is_err());
+        let scatter = serde_json::to_value(mint_snapshot(&st, None)).unwrap();
+        assert_eq!(scatter["chain"], "base");
+        assert_eq!(scatter["kind"], "scatter");
     }
 }

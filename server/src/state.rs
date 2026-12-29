@@ -32,6 +32,7 @@ pub mod run_state {
 /// stoppable).
 pub mod run_kind {
     pub const MINT: &str = "mint";
+    pub const SCATTER: &str = "scatter";
     pub const RAW: &str = "raw";
     pub const BUY: &str = "buy";
     pub const FLIP: &str = "flip";
@@ -48,8 +49,7 @@ pub struct RunLabel {
     pub slug: Option<String>,
     pub dry_run: bool,
     pub started_at: u64,
-    /// [`run_kind::MINT`], [`run_kind::RAW`], [`run_kind::BUY`] or [`run_kind::FLIP`]. Empty
-    /// (legacy) reads as a mint.
+    /// Run kind from [`run_kind`]. Empty (legacy) reads as a mint.
     pub kind: String,
 }
 
@@ -90,6 +90,9 @@ struct MintWalletSnapshot {
 impl MintRunSnapshot {
     pub fn record(&mut self, event: &MintEvent) {
         self.revision += 1;
+        if event.chain.is_some() {
+            self.chain.clone_from(&event.chain);
+        }
         if let Some(phase) = &event.phase {
             self.stage.clone_from(phase);
             self.phase_label.clone_from(&event.phase_label);
@@ -239,6 +242,9 @@ mod mint_snapshot_tests {
             let _run = MintSnapshotGuard::start(&state, &busy, RunLabel::default(), None);
             let mut snapshots = state.mint_snapshots.lock();
             let snapshot = snapshots.back_mut().unwrap();
+            snapshot.record(&MintEvent::chain(8453));
+            assert_eq!(snapshot.chain.as_deref(), Some("8453"));
+            assert!(snapshot.logs.is_empty());
             for i in 0..=MINT_LOG_LIMIT {
                 snapshot.record(&MintEvent::message(i.to_string()));
             }
@@ -463,17 +469,14 @@ pub struct AppState {
     pub host: Arc<dyn Host>,
     pub session: Mutex<Session>,
     pub copy_mint: Mutex<crate::copy_mint::Monitor>,
-    /// Shared cancel flag for in-flight mint (Stop button).
-    pub mint_cancel: Arc<AtomicBool>,
+    /// A per-run flag so a delayed Stop cannot signal a later mint.
+    pub mint_cancel: Mutex<Option<(u64, Arc<AtomicBool>)>>,
     /// Money-path run state: IDLE / RUNNING / RUNNING_CANCELLABLE as one atomic,
     /// so "busy" and "stoppable" are always observed together.
     pub run_state: Arc<AtomicU8>,
     /// Monotonic run counter. `cancel_mint` captures it and only cancels while
     /// it still matches, so a late Stop cannot abort the *next* run.
     pub run_id: Arc<AtomicU64>,
-    /// Run id that is currently accepting cancellation (0 = none). Set once the
-    /// cancel flag has been armed for that run.
-    pub cancel_target: Arc<AtomicU64>,
     /// What the live run *is*, for a client that did not start it.
     ///
     /// A browser can be reloaded, or replaced, while a mint is in flight; a
@@ -537,15 +540,20 @@ pub struct AppState {
 }
 
 impl AppState {
+    pub fn arm_mint_cancel(&self, run_id: u64) -> Arc<AtomicBool> {
+        let cancel = Arc::new(AtomicBool::new(false));
+        *self.mint_cancel.lock() = Some((run_id, cancel.clone()));
+        cancel
+    }
+
     pub fn new(host: Arc<dyn Host>, upload_dir: PathBuf) -> Self {
         Self {
             host,
             session: Mutex::new(Session::default_paths()),
             copy_mint: Mutex::new(crate::copy_mint::Monitor::default()),
-            mint_cancel: Arc::new(AtomicBool::new(false)),
+            mint_cancel: Mutex::new(None),
             run_state: Arc::new(AtomicU8::new(run_state::IDLE)),
             run_id: Arc::new(AtomicU64::new(0)),
-            cancel_target: Arc::new(AtomicU64::new(0)),
             run_label: Arc::new(Mutex::new(None)),
             mint_snapshots: Mutex::new(VecDeque::new()),
             mint_first_confirm: Arc::new(AtomicBool::new(false)),

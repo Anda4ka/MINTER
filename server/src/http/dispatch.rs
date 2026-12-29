@@ -232,7 +232,16 @@ pub async fn dispatch(st: Arc<AppState>, cmd: &str, v: Value) -> Result<Value, S
             let (input,) = args!(v, { input: RunMintInput });
             j!(cmds::mint::run_mint(st, input).await?)
         }
-        "cancel_mint" => j!(cmds::mint::cancel_mint(st)?),
+        "cancel_mint" => {
+            #[derive(serde::Deserialize)]
+            struct CancelMintArgs {
+                #[serde(rename = "runId", alias = "run_id")]
+                run_id: Option<u64>,
+            }
+            let args: CancelMintArgs = serde_json::from_value(v)
+                .map_err(|e| format!("bad arguments: {e}"))?;
+            j!(cmds::mint::cancel_mint(st, args.run_id)?)
+        }
         "mint_running" => j!(cmds::mint::mint_running(st)),
         "mint_status" => j!(cmds::mint::mint_status(st)),
         "mint_snapshot" => {
@@ -571,6 +580,32 @@ mod tests {
         "mint_running",
         "load_wl_for_slug",
     ];
+
+    #[tokio::test]
+    async fn mint_stop_only_targets_the_expected_run() {
+        use crate::state::MintBusyGuard;
+        use serde_json::json;
+        use std::sync::atomic::Ordering;
+
+        let st = Arc::new(AppState::new(Arc::new(crate::host::NullHost), std::env::temp_dir()));
+        let stop = |args| dispatch(st.clone(), "cancel_mint", args);
+        assert_eq!(stop(json!({})).await.unwrap(), "No mint running");
+        let previous = MintBusyGuard::try_acquire_cancellable(&st.run_state, &st.run_id).unwrap();
+        let previous_id = previous.run_id();
+        let previous_cancel = st.arm_mint_cancel(previous_id);
+        drop(previous);
+
+        let active = MintBusyGuard::try_acquire_cancellable(&st.run_state, &st.run_id).unwrap();
+        let active_id = active.run_id();
+        let active_cancel = st.arm_mint_cancel(active_id);
+        assert!(stop(json!({"runId": previous_id})).await.unwrap_err().contains("was not stopped"));
+        assert!(!active_cancel.load(Ordering::SeqCst));
+        assert!(!previous_cancel.load(Ordering::SeqCst));
+
+        assert_eq!(stop(json!({"run_id": active_id})).await.unwrap(), "Stopping… cancel requested");
+        assert!(active_cancel.load(Ordering::SeqCst));
+        assert_eq!(stop(json!({})).await.unwrap(), "Stopping… cancel requested");
+    }
 
     #[tokio::test]
     async fn mint_snapshot_routes_latest_and_explicit_runs() {

@@ -3715,6 +3715,8 @@ pub async fn run_opensea_mint(
         }
     }
 
+    reporter.report(MintEvent::chain(actual_chain_id));
+
     // ---- Run knobs: settings / .env → gas + retries + flags -------------
     let mut gas_params = GasParams::from_env(env);
     let max_attempts = max_retries_from_env(env);
