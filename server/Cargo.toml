@@ -31,7 +31,7 @@ anyhow = "1"
 
 # Local market history (minter.db next to the binary). `bundled` keeps us
 # free of a system libsqlite3 — same philosophy as rustls over OpenSSL.
-rusqlite = { version = "0.37", features = ["bundled"] }
+rusqlite = { version = "0.41", features = ["bundled"] }
 
 # UI is embedded at compile time from the desktop crate — no copy, no drift.
 include_dir = "0.7"
