@@ -2113,7 +2113,10 @@ impl Session {
         gas_multiplier: Option<f64>,
         gas_limit: Option<u64>,
         wallet_params: std::collections::HashMap<String, Vec<String>>,
+        reporter: &dyn MintReporter,
     ) -> Result<Vec<SweepResultRow>> {
+        use crate::progress::MintEvent;
+        use crate::types::WalletStatus;
         self.gate_live(dry_run, confirm)?;
         if self.signers.is_empty() {
             bail!("No wallets unlocked");
@@ -2149,6 +2152,9 @@ impl Session {
         if selected.is_empty() {
             bail!("No matching wallets in vault for the selection");
         }
+        for signer in &selected {
+            reporter.report(MintEvent::wallet(signer.address(), Some(WalletStatus::Sim), None, None, None));
+        }
         let contract: Address = contract
             .trim()
             .parse()
@@ -2177,15 +2183,17 @@ impl Session {
         // Phase 2.5: strategy engine behind the rollback setting. The intents
         // are built by the SAME per-wallet calldata builder as the legacy
         // loop, so parity is structural. No automatic fallback to legacy.
-        if self.settings.strategy_execution.engine
+        reporter.report(MintEvent::phase("fire", "Executing raw mint"));
+        let results = if self.settings.strategy_execution.engine
             == crate::strategy::wiring::ExecutionEngine::Strategy
         {
-            let rows = self
-                .raw_mint_via_strategy(&selected, &rpc, chain_id, &config)
-                .await?;
-            return Ok(rows.into_iter().map(SweepResultRow::from).collect());
+            self.raw_mint_via_strategy(&selected, &rpc, chain_id, &config).await?
+        } else {
+            raw_mint::run_raw_mint(&selected, &rpc, chain_id, &config, reporter).await
+        };
+        for row in &results {
+            reporter.report(MintEvent::wallet(row.address, Some(row.status), None, row.tx_hash, row.error.clone()));
         }
-        let results = raw_mint::run_raw_mint(&selected, &rpc, chain_id, &config).await;
         Ok(results.into_iter().map(SweepResultRow::from).collect())
     }
 

@@ -42,13 +42,13 @@ const PICKER_MSG: &str = "File picking happens in the browser on the server buil
 /// other commands (unlock, save_settings, run_mint, sweep_eth, …) still
 /// reset the idle timer.
 const READ_ONLY_COMMANDS: &[&str] = &[
-    "mint_status", "mint_running", "get_status", "list_wallets",
+    "mint_status", "mint_snapshot", "mint_running", "get_status", "list_wallets",
     "market_chart_data", "market_watch", "market_recent",
     "security_status", "execution_status", "notify_status",
     "get_settings", "wallet_balances", "list_proxies",
     "opensea_keys_status", "opensea_key_health",
     "list_drop_phases", "list_scatter_lists",
-    "calendar_scan_status", "calendar_get_feed",
+    "calendar_scan_status", "calendar_get_feed", "calendar_snapshot",
     "results_dir", "app_version", "explorer_tx_url",
     "live_confirm_required", "should_warn_no_proxy",
     "no_proxy_warn_message", "os_buy_results",
@@ -235,6 +235,10 @@ pub async fn dispatch(st: Arc<AppState>, cmd: &str, v: Value) -> Result<Value, S
         "cancel_mint" => j!(cmds::mint::cancel_mint(st)?),
         "mint_running" => j!(cmds::mint::mint_running(st)),
         "mint_status" => j!(cmds::mint::mint_status(st)),
+        "mint_snapshot" => {
+            let (run_id,) = args!(v, { run_id: Option<u64> });
+            j!(cmds::mint::mint_snapshot(st, run_id))
+        }
         "list_drop_phases" => {
             let (slug,) = args!(v, { slug: String });
             j!(cmds::mint::list_drop_phases(st, slug).await?)
@@ -567,6 +571,31 @@ mod tests {
         "mint_running",
         "load_wl_for_slug",
     ];
+
+    #[tokio::test]
+    async fn mint_snapshot_routes_latest_and_explicit_runs() {
+        use crate::state::{MintBusyGuard, MintSnapshotGuard, RunLabel};
+        use serde_json::{Value, json};
+
+        let st = Arc::new(AppState::new(Arc::new(crate::host::NullHost), std::env::temp_dir()));
+        let get = |args| dispatch(st.clone(), "mint_snapshot", args);
+        assert_eq!(get(json!({})).await.unwrap(), Value::Null);
+        let first = {
+            let busy = MintBusyGuard::try_acquire(&st.run_state, &st.run_id).unwrap();
+            let run = MintSnapshotGuard::start(&st, &busy, RunLabel::default(), None);
+            assert_eq!(get(json!({})).await.unwrap()["running"], true);
+            run.finish(&Ok(json!({"confirmed": 2})));
+            busy.run_id()
+        };
+        let busy = MintBusyGuard::try_acquire(&st.run_state, &st.run_id).unwrap();
+        let run = MintSnapshotGuard::start(&st, &busy, RunLabel::default(), None);
+        run.finish::<Value>(&Err("No wallets unlocked".into()));
+        assert_eq!(get(json!({})).await.unwrap()["error"], "No wallets unlocked");
+        let old = get(json!({"runId": first})).await.unwrap();
+        assert_eq!(old["running"], false);
+        assert_eq!(old["summary"]["confirmed"], 2);
+        assert_eq!(get(json!({"runId": 999})).await.unwrap(), Value::Null);
+    }
 
     #[tokio::test]
     async fn mint_status_reports_an_idle_engine_with_no_label() {

@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::Arc;
 
 use minter_core::api::Session;
+use minter_core::progress::{sanitize_log_text, MintEvent};
 use parking_lot::Mutex;
 
 use crate::host::Host;
@@ -31,12 +32,14 @@ pub mod run_state {
 /// stoppable).
 pub mod run_kind {
     pub const MINT: &str = "mint";
+    pub const RAW: &str = "raw";
     pub const BUY: &str = "buy";
     pub const FLIP: &str = "flip";
 }
 
 /// Identity of the run in flight, so a page that did not start it can adopt it.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct RunLabel {
     /// The UI's task id. `None` for runs with no task card behind them —
     /// raw mint, for instance.
@@ -45,9 +48,228 @@ pub struct RunLabel {
     pub slug: Option<String>,
     pub dry_run: bool,
     pub started_at: u64,
-    /// [`run_kind::MINT`], [`run_kind::BUY`] or [`run_kind::FLIP`]. Empty
+    /// [`run_kind::MINT`], [`run_kind::RAW`], [`run_kind::BUY`] or [`run_kind::FLIP`]. Empty
     /// (legacy) reads as a mint.
     pub kind: String,
+}
+
+const MINT_SNAPSHOT_LIMIT: usize = 5;
+const MINT_LOG_LIMIT: usize = 200;
+
+#[derive(Clone, Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MintRunSnapshot {
+    pub run_id: u64,
+    pub running: bool,
+    pub cancellable: bool,
+    pub revision: u64,
+    #[serde(flatten)]
+    pub label: RunLabel,
+    chain: Option<String>,
+    stage: String,
+    phase_label: Option<String>,
+    message: Option<String>,
+    finished_at: Option<u64>,
+    wallets: HashMap<String, MintWalletSnapshot>,
+    logs: VecDeque<MintEvent>,
+    summary: Option<serde_json::Value>,
+    error: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MintWalletSnapshot {
+    address: String,
+    status: Option<String>,
+    tx_hash: Option<String>,
+    detail: Option<String>,
+    error: Option<String>,
+    updated_at: u64,
+}
+
+impl MintRunSnapshot {
+    pub fn record(&mut self, event: &MintEvent) {
+        self.revision += 1;
+        if let Some(phase) = &event.phase {
+            self.stage.clone_from(phase);
+            self.phase_label.clone_from(&event.phase_label);
+        }
+        if let Some(message) = &event.message {
+            self.message = Some(message.clone());
+            if event.phase.is_none() {
+                let lower = message.to_ascii_lowercase();
+                let stage =
+                    if lower.contains("waiting for phase") || lower.contains("until phase open") {
+                        Some("wait")
+                    } else if lower.contains("phase open")
+                        || lower.contains("send ok")
+                        || lower.contains("sent t+")
+                    {
+                        Some("fire")
+                    } else if lower.contains("done:") {
+                        Some("done")
+                    } else if lower.contains("confirmed") {
+                        Some("confirm")
+                    } else {
+                        None
+                    };
+                if let Some(stage) = stage {
+                    self.stage = stage.into();
+                    self.phase_label = Some(message.clone());
+                }
+            }
+        }
+        if event.phase.is_some() || event.message.is_some() {
+            if self.logs.len() == MINT_LOG_LIMIT {
+                self.logs.pop_front();
+            }
+            self.logs.push_back(event.clone());
+        }
+        if let Some(address) = &event.address {
+            let wallet = self
+                .wallets
+                .entry(address.to_ascii_lowercase())
+                .or_default();
+            wallet.address.clone_from(address);
+            if event.status.is_some() {
+                wallet.status.clone_from(&event.status);
+            }
+            if event.tx_hash.is_some() {
+                wallet.tx_hash.clone_from(&event.tx_hash);
+            }
+            if event.detail.is_some() {
+                wallet.detail.clone_from(&event.detail);
+            }
+            if event.error.is_some() {
+                wallet.error.clone_from(&event.error);
+            }
+            wallet.updated_at = now_unix();
+        }
+    }
+}
+
+pub struct MintSnapshotGuard<'a> {
+    state: &'a AppState,
+    run_id: u64,
+}
+
+impl<'a> MintSnapshotGuard<'a> {
+    pub fn start(
+        state: &'a AppState,
+        busy: &MintBusyGuard,
+        label: RunLabel,
+        chain: Option<String>,
+    ) -> Self {
+        let run_id = busy.run_id();
+        let mut snapshots = state.mint_snapshots.lock();
+        if snapshots.len() == MINT_SNAPSHOT_LIMIT {
+            snapshots.pop_front();
+        }
+        snapshots.push_back(MintRunSnapshot {
+            run_id,
+            running: true,
+            cancellable: state.run_state.load(Ordering::SeqCst) == run_state::RUNNING_CANCELLABLE,
+            revision: 0,
+            label: label.clone(),
+            chain,
+            stage: "prep".into(),
+            phase_label: None,
+            message: None,
+            finished_at: None,
+            wallets: HashMap::new(),
+            logs: VecDeque::new(),
+            summary: None,
+            error: None,
+        });
+        *state.run_label.lock() = Some(label);
+        Self { state, run_id }
+    }
+
+    pub fn finish<T: serde::Serialize>(&self, result: &Result<T, String>) {
+        self.finish_with(match result {
+            Ok(summary) => serde_json::to_value(summary).map_err(|err| err.to_string()),
+            Err(err) => Err(err.clone()),
+        });
+    }
+
+    fn finish_with(&self, result: Result<serde_json::Value, String>) {
+        let mut snapshots = self.state.mint_snapshots.lock();
+        let Some(snapshot) = snapshots
+            .back_mut()
+            .filter(|s| s.run_id == self.run_id && s.running)
+        else {
+            return;
+        };
+        snapshot.running = false;
+        snapshot.cancellable = false;
+        snapshot.finished_at = Some(now_unix());
+        let (stage, label) = match result {
+            Ok(summary) => {
+                snapshot.summary = Some(summary);
+                ("done", None)
+            }
+            Err(error) => {
+                let error = sanitize_log_text(&error);
+                snapshot.error = Some(error.clone());
+                snapshot.message = Some(error.clone());
+                ("error", Some(error))
+            }
+        };
+        snapshot.stage = stage.into();
+        snapshot.phase_label = label;
+    }
+}
+
+impl Drop for MintSnapshotGuard<'_> {
+    fn drop(&mut self) {
+        self.finish_with(Err("Mint run interrupted".into()));
+        *self.state.run_label.lock() = None;
+    }
+}
+
+#[cfg(test)]
+mod mint_snapshot_tests {
+    use super::*;
+
+    #[test]
+    fn snapshots_keep_latest_wallet_fields_and_bound_recent_logs_and_runs() {
+        let state = AppState::new(Arc::new(crate::host::NullHost), std::env::temp_dir());
+        for _ in 0..=MINT_SNAPSHOT_LIMIT {
+            let busy = MintBusyGuard::try_acquire(&state.run_state, &state.run_id).unwrap();
+            let _run = MintSnapshotGuard::start(&state, &busy, RunLabel::default(), None);
+            let mut snapshots = state.mint_snapshots.lock();
+            let snapshot = snapshots.back_mut().unwrap();
+            for i in 0..=MINT_LOG_LIMIT {
+                snapshot.record(&MintEvent::message(i.to_string()));
+            }
+            let mut event = MintEvent::phase("fire", "Sending");
+            snapshot.record(&event);
+            event.phase = None;
+            event.phase_label = None;
+            event.address = Some("0xAB".into());
+            event.status = Some("SENT".into());
+            event.tx_hash = Some("0x123".into());
+            snapshot.record(&event);
+            event.address = Some("0xab".into());
+            event.status = Some("CONFIRMED".into());
+            event.tx_hash = None;
+            snapshot.record(&event);
+            assert_eq!(snapshot.stage, "fire");
+            assert_eq!(snapshot.wallets.len(), 1);
+            assert_eq!(snapshot.wallets["0xab"].tx_hash.as_deref(), Some("0x123"));
+            assert_eq!(
+                snapshot.wallets["0xab"].status.as_deref(),
+                Some("CONFIRMED")
+            );
+            assert_eq!(snapshot.logs.len(), MINT_LOG_LIMIT);
+            assert_eq!(snapshot.logs[0].message.as_deref(), Some("2"));
+        }
+        let snapshots = state.mint_snapshots.lock();
+        assert_eq!(snapshots.len(), MINT_SNAPSHOT_LIMIT);
+        assert_eq!(snapshots[0].run_id, 2);
+        assert!(!snapshots[0].running);
+        assert!(snapshots[0].finished_at.is_some());
+    }
 }
 
 /// RAII guard for the money-path busy state.
@@ -263,6 +485,7 @@ pub struct AppState {
     /// panic path, and does not need to be: `mint_status` reads it only when a
     /// run is actually in flight.
     pub run_label: Arc<Mutex<Option<RunLabel>>>,
+    pub mint_snapshots: Mutex<VecDeque<MintRunSnapshot>>,
     /// Shared across reporter for one-shot first confirm per run.
     pub mint_first_confirm: Arc<AtomicBool>,
     /// Cancel token for batch wallet operations (WL check, …).
@@ -324,6 +547,7 @@ impl AppState {
             run_id: Arc::new(AtomicU64::new(0)),
             cancel_target: Arc::new(AtomicU64::new(0)),
             run_label: Arc::new(Mutex::new(None)),
+            mint_snapshots: Mutex::new(VecDeque::new()),
             mint_first_confirm: Arc::new(AtomicBool::new(false)),
             batch_cancel: minter_core::batch::BatchCancel::new(),
             last_activity: Arc::new(AtomicU64::new(now_unix())),

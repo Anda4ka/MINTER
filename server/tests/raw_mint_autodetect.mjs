@@ -15,12 +15,14 @@ function section(start, end) {
 const source = [
   section("function invoke(cmd", "/**\n * `invoke` that"),
   section("function rawSelectedChain()", "/** @type"),
+  section("function clearRawResults()", "async function runRawProbe()"),
   section("function applyRawTemplate(", 'const RAW_DROPS_KEY'),
   section("function rawFnArgTypes(", '$("btn-raw-discover")'),
   section("function rawPreset()", "function setRawNavLive("),
   section("let rawWalletParams", "function formatProofArray("),
   section("function updateRawWalletSummary(", '$("raw-proofs-file")?.addEventListener'),
   section("function rawAtTimeUnix()", 'document.querySelectorAll(".raw-mode-chip").forEach((btn) => {\n  btn.addEventListener'),
+  section("function startLocalRawRun(", "function ethStrToWei("),
   section("function ethStrToWei(", '$("btn-raw-stop")?.addEventListener'),
   section('$("raw-chain")?.addEventListener("change"', '$("raw-qty")?.addEventListener("change", scheduleRawProbe)'),
 ].join("\n");
@@ -104,9 +106,17 @@ function setup() {
     selectedRawWallets: () => [wallet],
     ensureLiveConfirm: async ({ dryRun }) => ({ ok: true, confirm: dryRun ? null : "LIVE" }),
     scheduleRawProbe() {},
+    setupMintListener: async () => {},
+    addrKey: (address) => address.toLowerCase(),
+    escapeHtml: (value) => value,
+    shortAddr: (value) => value,
+    localMintVersion: 0,
+    localMintRunId: null,
+    rawLocalRun: false,
+    rawResultMap: new Map(),
+    rawResultChain: null,
     appendRawLog() {},
     formatSweepRows: () => "",
-    detachRawSniperEvents() {},
     setRawNavLive() {},
   });
   return {

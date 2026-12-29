@@ -11,6 +11,7 @@ use minter_core::progress::{MintEvent, MintReporter};
 use serde_json::Value;
 
 use crate::host::Host;
+use crate::state::AppState;
 
 fn to_value<T: serde::Serialize>(v: &T) -> Value {
     serde_json::to_value(v).unwrap_or(Value::Null)
@@ -31,7 +32,8 @@ impl minter_core::batch::BatchReporter for HostBatchReporter {
 
 /// Forwards mint progress as `mint-event`, plus two derived one-off channels.
 pub struct HostMintReporter {
-    pub host: Arc<dyn Host>,
+    pub state: Arc<AppState>,
+    pub run_id: u64,
     /// Once per mint run: first on-chain confirm only.
     pub first_confirm: Arc<AtomicBool>,
     /// Snapshot of `Settings.beep` at mint start (the UI must honor it).
@@ -40,6 +42,21 @@ pub struct HostMintReporter {
 
 impl MintReporter for HostMintReporter {
     fn report(&self, event: MintEvent) {
+        let host = &self.state.host;
+        let mut snapshots = self.state.mint_snapshots.lock();
+        let Some(snapshot) = snapshots
+            .back_mut()
+            .filter(|s| s.run_id == self.run_id && s.running)
+        else {
+            return;
+        };
+        snapshot.record(&event);
+        let mut payload = to_value(&event);
+        payload["runId"] = self.run_id.into();
+        payload["revision"] = snapshot.revision.into();
+        payload["kind"] = snapshot.label.kind.as_str().into();
+        host.emit("mint-event", payload);
+        drop(snapshots);
         // First on-chain confirm only (not every wallet, not dry-run OK).
         if let Some(ref st) = event.status {
             if minter_core::mint_ops::is_on_chain_confirm_status(st) {
@@ -50,9 +67,9 @@ impl MintReporter for HostMintReporter {
                     .is_ok()
                 {
                     if self.beep {
-                        self.host.beep();
+                        host.beep();
                     }
-                    self.host.emit(
+                    host.emit(
                         "mint-first-confirm",
                         serde_json::json!({
                             "address": event.address,
@@ -67,15 +84,14 @@ impl MintReporter for HostMintReporter {
         if let Some(ref d) = event.detail {
             let dl = d.to_lowercase();
             if dl.contains("re-auth") || dl.contains("401") {
-                self.host.emit("mint-reauth", to_value(&event));
+                host.emit("mint-reauth", to_value(&event));
             }
         }
         if let Some(ref m) = event.message {
             let ml = m.to_lowercase();
             if ml.contains("401") || ml.contains("re-auth") {
-                self.host.emit("mint-reauth", to_value(&event));
+                host.emit("mint-reauth", to_value(&event));
             }
         }
-        self.host.emit("mint-event", to_value(&event));
     }
 }

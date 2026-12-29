@@ -42,7 +42,7 @@
 
       <!-- Main shell -->
       <section id="view-main" class="view shell hidden">
-        <aside class="sidebar">
+        <aside class="sidebar" id="main-sidebar">
           <div class="sidebar-brand">
             <div class="brand-mark" aria-hidden="true">
               <img src="logo.png" width="40" height="40" alt="" />
@@ -51,6 +51,7 @@
               <span class="brand-name">MINTER</span>
               <span class="brand-tag">console</span>
             </div>
+            <button type="button" id="mobile-nav-close" data-i18n="nav.closeMenu">Close</button>
           </div>
           <nav class="sidebar-nav" id="sidebar-nav">
             <div class="nav-group">
@@ -80,6 +81,7 @@
                 <span data-i18n="nav.calendar">Calendar</span>
               </button>
               <button type="button" class="nav-item" data-page="copy-mint">
+                <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M5 3h11v2H5v13H3V5a2 2 0 0 1 2-2zm4 4h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2zm0 2v10h10V9H9z"/></svg></span>
                 <span data-i18n="page.copy-mint">Copy Mint</span>
               </button>
             </div>
@@ -143,16 +145,22 @@
             <div id="app-version" class="app-version muted small">v—</div>
           </div>
         </aside>
+        <div id="nav-backdrop" class="nav-backdrop" hidden></div>
         <div id="toast-host" class="toast-host" aria-live="polite"></div>
         <div id="confirm-badge" class="confirm-badge hidden">✓ First confirm</div>
 
         <div class="main-col">
           <header class="topbar">
             <div class="topbar-left">
+              <button type="button" id="mobile-nav-toggle" aria-expanded="false" aria-controls="main-sidebar">
+                <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M3 5h18v2H3zm0 6h18v2H3zm0 6h18v2H3z"/></svg>
+                <span data-i18n="nav.menu">Menu</span>
+              </button>
               <h1 id="page-title">Home</h1>
               <div id="status-bar" class="status-bar"></div>
             </div>
             <div class="topbar-right">
+              <span id="stream-status" class="stream-status" role="status" data-status="reconnecting">Reconnecting</span>
               <div class="topbar-tools" aria-hidden="true">
                 <span class="tool-dot" title="Local only"></span>
               </div>
@@ -166,6 +174,24 @@
               <div id="home-status-strip" class="home-status-strip" aria-live="polite"></div>
               <div id="hint" class="hint-card hidden"></div>
               <div class="stat-grid hidden" id="home-stats"></div>
+
+              <section aria-labelledby="home-now-title">
+                <h3 id="home-now-title" class="section-label" data-i18n="home.now">Now</h3>
+                <div class="home-now-grid">
+                  <button id="home-now-mint" type="button" data-goto="tasks">
+                    <span data-i18n="home.nowMint">Active mint</span><strong id="home-now-mint-value">—</strong>
+                  </button>
+                  <button type="button" data-goto="copy-mint">
+                    <span data-i18n="page.copy-mint">Copy Mint</span><strong id="home-now-copy-value">—</strong>
+                  </button>
+                  <button type="button" data-goto="calendar">
+                    <span data-i18n="home.nowDrop">Next drop</span><strong id="home-now-drop-value">—</strong>
+                  </button>
+                  <button type="button" data-goto="calendar">
+                    <span data-i18n="home.nowWl">Last WL scan</span><strong id="home-now-wl-value">—</strong>
+                  </button>
+                </div>
+              </section>
 
               <h3 class="section-label" data-i18n="home.launch">Launch</h3>
               <div class="home-launch-grid">

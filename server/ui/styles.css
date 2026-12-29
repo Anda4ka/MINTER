@@ -351,6 +351,64 @@ a:focus-visible,
   align-items: center;
 }
 
+.stream-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+  padding: 4px 8px;
+  font-size: 0.75rem;
+}
+
+.stream-status::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  flex: 0 0 7px;
+  border-radius: 50%;
+  background: #f07777;
+}
+
+.stream-status[data-status="live"]::before { background: #48c98b; }
+.stream-status[data-status="reconnecting"]::before { background: #e4ab54; }
+
+#mobile-nav-toggle,
+#mobile-nav-close,
+.nav-backdrop {
+  display: none;
+}
+
+.home-now-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.home-now-grid button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  min-width: 0;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+
+.home-now-grid button span {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.home-now-grid button strong {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
 /* Labelled cells: each value gets its own key so the eye lands on the one it
    needs instead of parsing a run-on grey sentence. */
 .status-bar {
@@ -1431,22 +1489,44 @@ a:focus-visible,
   .card-row {
     grid-template-columns: 1fr;
   }
+  #mobile-nav-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 6px;
+  }
+  #mobile-nav-close {
+    display: block;
+    margin-left: auto;
+  }
   .sidebar {
-    width: 68px;
-    padding: 12px 8px;
+    position: fixed;
+    inset: 0 auto 0 0;
+    width: min(260px, 85vw);
+    z-index: 61;
+    visibility: hidden;
+    transform: translateX(-100%);
+    transition: transform 180ms ease, visibility 180ms;
   }
-  .brand-text,
-  .nav-item span:not(.nav-ico) {
-    display: none;
+  .sidebar.nav-open {
+    visibility: visible;
+    transform: translateX(0);
   }
-  .nav-item {
-    justify-content: center;
-    padding: 12px;
+  .nav-backdrop:not([hidden]) {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.58);
+    z-index: 60;
   }
-  .sidebar-brand {
-    justify-content: center;
-    padding-left: 0;
-    padding-right: 0;
+  .home-now-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 900px) and (prefers-reduced-motion: reduce) {
+  .sidebar {
+    transition: none;
   }
 }
 

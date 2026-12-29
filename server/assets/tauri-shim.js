@@ -101,6 +101,36 @@
   // ----------------------------------------------------------- event bridge --
   var es = null;
   var ready = null;
+  var staleTimer = null;
+  window.__MINTER_STREAM_STATUS__ = "reconnecting";
+
+  function setStreamStatus(status) {
+    if (window.__MINTER_STREAM_STATUS__ === status) return;
+    window.__MINTER_STREAM_STATUS__ = status;
+    window.dispatchEvent(new CustomEvent("minter-stream-status", { detail: { status: status } }));
+  }
+
+  function markStreamLive() {
+    clearTimeout(staleTimer);
+    staleTimer = null;
+    setStreamStatus("live");
+  }
+
+  function markStreamDisconnected() {
+    if (!es || es.readyState === EventSource.CLOSED) {
+      clearTimeout(staleTimer);
+      staleTimer = null;
+      setStreamStatus("stale");
+    } else if (window.__MINTER_STREAM_STATUS__ !== "stale") {
+      setStreamStatus("reconnecting");
+      if (staleTimer === null) {
+        staleTimer = setTimeout(function () {
+          staleTimer = null;
+          setStreamStatus("stale");
+        }, 15000);
+      }
+    }
+  }
 
   function ensureStream() {
     if (ready) return ready;
@@ -109,17 +139,21 @@
         es = new EventSource(API + "/events", { withCredentials: true });
       } catch (e) {
         console.warn("event stream unavailable:", e);
+        markStreamDisconnected();
         resolve();
         return;
       }
       es.addEventListener("open", function () {
+        markStreamLive();
         resolve();
       });
       es.addEventListener("error", function () {
         // EventSource reconnects on its own (and replays via Last-Event-ID).
         // Never reject: a dead stream must not block the UI.
+        markStreamDisconnected();
         resolve();
       });
+      markStreamDisconnected();
       // Belt and braces — resolve even if neither event ever fires, so a
       // wedged stream degrades to "final render only", which is the fallback
       // app.js already documents.
@@ -133,6 +167,7 @@
     await ensureStream();
     if (!es) return function () {};
     var handler = function (msg) {
+      markStreamLive();
       var payload = null;
       try {
         payload = JSON.parse(msg.data);

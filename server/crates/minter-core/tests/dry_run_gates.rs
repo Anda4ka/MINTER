@@ -147,7 +147,10 @@ async fn raw_mint_dry_run_preparation_stops_before_broadcast() {
         .unwrap();
     let signers = test_signers();
 
-    let results = minter_core::raw_mint::run_raw_mint(&signers, &rpc, 1, &raw_config(true)).await;
+    let results = minter_core::raw_mint::run_raw_mint(
+        &signers, &rpc, 1, &raw_config(true), &minter_core::progress::NullReporter,
+    )
+    .await;
 
     assert_eq!(results.len(), 2, "every wallet gets a dry result");
     assert!(
@@ -178,7 +181,10 @@ async fn raw_mint_live_path_reaches_broadcast_and_confirms() {
         .unwrap();
     let signers = test_signers();
 
-    let results = minter_core::raw_mint::run_raw_mint(&signers, &rpc, 1, &raw_config(false)).await;
+    let results = minter_core::raw_mint::run_raw_mint(
+        &signers, &rpc, 1, &raw_config(false), &minter_core::progress::NullReporter,
+    )
+    .await;
 
     assert_eq!(results.len(), 2);
     assert_eq!(
@@ -301,6 +307,7 @@ async fn both_raw_mint_engines_use_the_verified_chain_for_eip1559_signing() {
                 None,
                 Some(200_000),
                 Default::default(),
+                &minter_core::progress::NullReporter,
             )
             .await
             .unwrap();

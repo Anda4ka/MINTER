@@ -10,6 +10,7 @@ use crate::abi::{
 };
 use crate::flashbots::{self, BundleTx, FlashbotsClient, FlashbotsConfig, MAINNET_CHAIN_ID};
 use crate::gas::{self, apply_gas_limit};
+use crate::progress::{MintEvent, MintReporter};
 use crate::rpc::RpcClient;
 use crate::sign::*;
 use crate::types::*;
@@ -352,6 +353,7 @@ pub async fn run_raw_mint(
     rpc: &RpcClient,
     chain_id: u64,
     config: &RawMintConfig,
+    reporter: &dyn MintReporter,
 ) -> Vec<MintResult> {
     if !config.wallet_params.is_empty() {
         crate::rlog!(
@@ -724,6 +726,8 @@ pub async fn run_raw_mint(
                 }
             };
             crate::rprint!("  Receipt...");
+            reporter.report(MintEvent::phase("confirm", "Waiting for raw mint receipts"));
+            reporter.report(MintEvent::wallet(addr, Some(WalletStatus::Sent), None, Some(tx_hash), None));
             match rpc.wait_for_receipt(&tx_hash, 120).await {
                 Ok(receipt) => {
                     let info = crate::rpc::parse_receipt(&receipt);

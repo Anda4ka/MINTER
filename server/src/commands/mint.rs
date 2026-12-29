@@ -10,7 +10,7 @@ use crate::dto::{MintStatus, RunMintInput};
 use crate::reporters::HostMintReporter;
 use crate::state::{
     buy_slot, cached_rpc, net_slot, now_unix, now_unix_ms, push_os_buy_result, run_state, AppState,
-    MintBusyGuard, OsBuyResult, RunLabel,
+    MintBusyGuard, MintRunSnapshot, MintSnapshotGuard, OsBuyResult, RunLabel,
 };
 
 pub async fn run_mint(
@@ -20,6 +20,20 @@ pub async fn run_mint(
     let busy = MintBusyGuard::try_acquire_cancellable(&state.run_state, &state.run_id)?;
     let session = state.session.lock().clone();
     let dry_run = input.dry_run.unwrap_or(session.dry_run);
+    let snapshot = MintSnapshotGuard::start(
+        state,
+        &busy,
+        RunLabel {
+            task_id: input.task_id,
+            task_name: input.task_name,
+            slug: Some(input.slug.clone()),
+            dry_run,
+            started_at: now_unix(),
+            kind: crate::state::run_kind::MINT.to_string(),
+        },
+        None,
+    );
+    let out = async {
     let wallets = input.wallet_addresses.and_then(|v| {
         let v: Vec<String> = v.into_iter().filter(|s| !s.trim().is_empty()).collect();
         if v.is_empty() {
@@ -84,7 +98,8 @@ pub async fn run_mint(
     state.mint_first_confirm.store(false, Ordering::SeqCst);
     let beep = session.settings.beep;
     let reporter: Arc<dyn MintReporter> = Arc::new(HostMintReporter {
-        host: state.host.clone(),
+        state: state.clone(),
+        run_id: busy.run_id(),
         first_confirm: state.mint_first_confirm.clone(),
         beep,
     });
@@ -93,16 +108,7 @@ pub async fn run_mint(
     // Publish the run id only after the cancel flag is cleared, so a Stop that
     // arrives from here on is matched against this run and not swallowed.
     state.cancel_target.store(busy.run_id(), Ordering::SeqCst);
-    // Say who this run belongs to, so a page that reloads mid-mint can find it.
-    *state.run_label.lock() = Some(RunLabel {
-        task_id: input.task_id,
-        task_name: input.task_name,
-        slug: Some(opts.slug.clone()),
-        dry_run,
-        started_at: now_unix(),
-        kind: crate::state::run_kind::MINT.to_string(),
-    });
-    let out = session
+    session
         .run_opensea_mint_cancellable(opts, &confirm, reporter, cancel)
         .await
         .map_err(|e| {
@@ -123,12 +129,19 @@ pub async fn run_mint(
             } else {
                 s
             }
-        });
-    // The busy guard drops right after this and the run reads as idle, which is
-    // what `mint_status` gates on — but clear the label anyway so nothing stale
-    // is ever held.
-    *state.run_label.lock() = None;
+        })
+    }.await;
+    snapshot.finish(&out);
     out
+}
+
+pub fn mint_snapshot(state: &Arc<AppState>, run_id: Option<u64>) -> Option<MintRunSnapshot> {
+    let snapshots = state.mint_snapshots.lock();
+    snapshots
+        .iter()
+        .rev()
+        .find(|s| run_id.is_none_or(|id| s.run_id == id))
+        .cloned()
 }
 
 /// What is running right now, if anything.
@@ -225,85 +238,94 @@ pub async fn run_scatter_mint(
     let busy = MintBusyGuard::try_acquire_cancellable(&state.run_state, &state.run_id)?;
     let session = state.session.lock().clone();
     let dry_run = input.dry_run.unwrap_or(session.dry_run);
-    let wallets = input.wallet_addresses.and_then(|v| {
-        let v: Vec<String> = v.into_iter().filter(|s| !s.trim().is_empty()).collect();
-        if v.is_empty() {
-            None
+    let snapshot = MintSnapshotGuard::start(
+        state,
+        &busy,
+        RunLabel {
+            task_id: input.task_id,
+            task_name: input.task_name,
+            slug: Some(input.slug.clone()),
+            dry_run,
+            started_at: now_unix(),
+            kind: crate::state::run_kind::MINT.to_string(),
+        },
+        None,
+    );
+    let out = async {
+        let wallets = input.wallet_addresses.and_then(|v| {
+            let v: Vec<String> = v.into_iter().filter(|s| !s.trim().is_empty()).collect();
+            if v.is_empty() {
+                None
+            } else {
+                Some(v)
+            }
+        });
+        let chain_override = input.chain_override.and_then(|c| {
+            let t = c.trim().to_string();
+            if t.is_empty() || t == "auto" {
+                None
+            } else {
+                Some(t)
+            }
+        });
+        let at_time = if let Some(ref raw) = input.at_time {
+            match minter_core::parse_at_time_unix(raw) {
+                Ok(None) => None,
+                Ok(Some(ts)) => Some(ts.to_string()),
+                Err(e) => return Err(e),
+            }
         } else {
-            Some(v)
-        }
-    });
-    let chain_override = input.chain_override.and_then(|c| {
-        let t = c.trim().to_string();
-        if t.is_empty() || t == "auto" {
             None
+        };
+        let opts = MintOptions {
+            slug: input.slug,
+            quantity: input.quantity.unwrap_or(1).max(1),
+            dry_run,
+            auto_phase: input.phase_index.is_none(),
+            phase_index: input.phase_index,
+            at_time,
+            use_gql: None,
+            skip_preflight: None,
+            quiet: Some(false),
+            priority_fee_gwei: input.priority_fee_gwei,
+            gas_limit: input.gas_limit,
+            wallet_addresses: wallets,
+            chain_override,
+            proxy_overrides: input.proxy_overrides,
+            wallet_quantities: input.wallet_quantities,
+            skip_estimate_on_open: Some(input.skip_estimate_on_open.unwrap_or(true)),
+            use_flashbots: input.use_flashbots,
+            auto_forward: input.auto_forward,
+            forward_to: input.forward_to,
+            // Scatter stays on the legacy path in this session: TxIntent parity
+            // for the scatter command is not accepted yet (prompt §3.2).
+            execution_engine: Some("legacy".to_string()),
+            strategy: None,
+            strategy_execution: None,
+        };
+        let confirm = if dry_run {
+            input.confirm.unwrap_or_default()
         } else {
-            Some(t)
-        }
-    });
-    let at_time = if let Some(ref raw) = input.at_time {
-        match minter_core::parse_at_time_unix(raw) {
-            Ok(None) => None,
-            Ok(Some(ts)) => Some(ts.to_string()),
-            Err(e) => return Err(e),
-        }
-    } else {
-        None
-    };
-    let opts = MintOptions {
-        slug: input.slug,
-        quantity: input.quantity.unwrap_or(1).max(1),
-        dry_run,
-        auto_phase: input.phase_index.is_none(),
-        phase_index: input.phase_index,
-        at_time,
-        use_gql: None,
-        skip_preflight: None,
-        quiet: Some(false),
-        priority_fee_gwei: input.priority_fee_gwei,
-        gas_limit: input.gas_limit,
-        wallet_addresses: wallets,
-        chain_override,
-        proxy_overrides: input.proxy_overrides,
-        wallet_quantities: input.wallet_quantities,
-        skip_estimate_on_open: Some(input.skip_estimate_on_open.unwrap_or(true)),
-        use_flashbots: input.use_flashbots,
-        auto_forward: input.auto_forward,
-        forward_to: input.forward_to,
-        // Scatter stays on the legacy path in this session: TxIntent parity
-        // for the scatter command is not accepted yet (prompt §3.2).
-        execution_engine: Some("legacy".to_string()),
-        strategy: None,
-        strategy_execution: None,
-    };
-    let confirm = if dry_run {
-        input.confirm.unwrap_or_default()
-    } else {
-        "LIVE".to_string()
-    };
-    state.mint_first_confirm.store(false, Ordering::SeqCst);
-    let beep = session.settings.beep;
-    let reporter: Arc<dyn MintReporter> = Arc::new(HostMintReporter {
-        host: state.host.clone(),
-        first_confirm: state.mint_first_confirm.clone(),
-        beep,
-    });
-    let cancel = state.mint_cancel.clone();
-    cancel.store(false, Ordering::SeqCst);
-    state.cancel_target.store(busy.run_id(), Ordering::SeqCst);
-    *state.run_label.lock() = Some(RunLabel {
-        task_id: input.task_id,
-        task_name: input.task_name,
-        slug: Some(opts.slug.clone()),
-        dry_run,
-        started_at: now_unix(),
-        kind: crate::state::run_kind::MINT.to_string(),
-    });
-    let out = session
-        .run_scatter_mint_cancellable(opts, &confirm, reporter, cancel)
-        .await
-        .map_err(|e| e.to_string());
-    *state.run_label.lock() = None;
+            "LIVE".to_string()
+        };
+        state.mint_first_confirm.store(false, Ordering::SeqCst);
+        let beep = session.settings.beep;
+        let reporter: Arc<dyn MintReporter> = Arc::new(HostMintReporter {
+            state: state.clone(),
+            run_id: busy.run_id(),
+            first_confirm: state.mint_first_confirm.clone(),
+            beep,
+        });
+        let cancel = state.mint_cancel.clone();
+        cancel.store(false, Ordering::SeqCst);
+        state.cancel_target.store(busy.run_id(), Ordering::SeqCst);
+        session
+            .run_scatter_mint_cancellable(opts, &confirm, reporter, cancel)
+            .await
+            .map_err(|e| e.to_string())
+    }
+    .await;
+    snapshot.finish(&out);
     out
 }
 

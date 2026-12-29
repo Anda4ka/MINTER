@@ -110,11 +110,18 @@ globalThis.fetch = (url, opts) => {
 let esUrl = null;
 let es = null;
 globalThis.EventSource = class {
+  static get CONNECTING() { return 0; }
+  static get OPEN() { return 1; }
+  static get CLOSED() { return 2; }
   constructor(url) {
     esUrl = url;
     es = this;
     this.listeners = new Map();
-    setTimeout(() => this.dispatch("open", {}), 0);
+    this.readyState = EventSource.CONNECTING;
+    setTimeout(() => {
+      this.readyState = EventSource.OPEN;
+      this.dispatch("open", {});
+    }, 0);
   }
   addEventListener(name, fn) {
     if (!this.listeners.has(name)) this.listeners.set(name, new Set());
@@ -142,9 +149,16 @@ globalThis.window.removeEventListener = (n, fn) => {
   const set = winListeners.get(n);
   if (set) set.delete(fn);
 };
-const fireWindow = (n) => {
-  for (const fn of winListeners.get(n) || []) fn();
+const fireWindow = (n, event) => {
+  for (const fn of winListeners.get(n) || []) fn(event);
 };
+globalThis.CustomEvent = class {
+  constructor(type, { detail }) {
+    this.type = type;
+    this.detail = detail;
+  }
+};
+globalThis.window.dispatchEvent = (event) => fireWindow(event.type, event);
 
 let createdInputs = 0;
 let inputOnClick = (el) => el.fire("cancel");
@@ -388,6 +402,68 @@ await check("shell open is intercepted locally, no XHR leaves the page", async (
     assert.equal(seen[0].event, "mint-event");
     assert.equal(seen[0].id, 42);
     un();
+  });
+
+  await check("stream status reports reconnecting, stale, and live again", async () => {
+    const transitions = [];
+    const onStatus = (ev) => transitions.push(ev.detail.status);
+    window.addEventListener("minter-stream-status", onStatus);
+    const un = await listen("mint-event", () => {});
+    assert.equal(window.__MINTER_STREAM_STATUS__, "live");
+    const realSetTimeout = globalThis.setTimeout;
+    const realClearTimeout = globalThis.clearTimeout;
+    let expire;
+    const timer = {};
+    globalThis.setTimeout = (fn, ms, ...args) => {
+      if (ms !== 15000) return realSetTimeout(fn, ms, ...args);
+      expire = fn;
+      return timer;
+    };
+    globalThis.clearTimeout = (id) => {
+      if (id === timer) expire = null;
+      else realClearTimeout(id);
+    };
+    try {
+      es.readyState = EventSource.CONNECTING;
+      es.dispatch("error", {});
+      const pending = expire;
+      es.dispatch("error", {});
+      assert.equal(expire, pending, "repeated errors must not push back the deadline");
+      assert.equal(window.__MINTER_STREAM_STATUS__, "reconnecting");
+      expire();
+      assert.equal(window.__MINTER_STREAM_STATUS__, "stale");
+      es.readyState = EventSource.OPEN;
+      es.push("mint-event", {}, 43);
+      assert.equal(window.__MINTER_STREAM_STATUS__, "live");
+      es.readyState = EventSource.CLOSED;
+      es.dispatch("error", {});
+      assert.equal(window.__MINTER_STREAM_STATUS__, "stale");
+      es.readyState = EventSource.OPEN;
+      es.dispatch("open", {});
+      assert.deepEqual(transitions, ["reconnecting", "stale", "live", "stale", "live"]);
+    } finally {
+      globalThis.setTimeout = realSetTimeout;
+      globalThis.clearTimeout = realClearTimeout;
+      window.removeEventListener("minter-stream-status", onStatus);
+      un();
+    }
+  });
+
+  await check("stream construction failure goes stale without blocking listen", async () => {
+    const bridge = window.__TAURI__;
+    const Source = globalThis.EventSource;
+    try {
+      delete window.__TAURI__;
+      globalThis.EventSource = class { constructor() { throw new Error("unavailable"); } };
+      new Function(src)();
+      const un = await window.__TAURI__.event.listen("mint-event", () => assert.fail("no stream"));
+      assert.equal(window.__MINTER_STREAM_STATUS__, "stale");
+      un();
+    } finally {
+      globalThis.EventSource = Source;
+      window.__TAURI__ = bridge;
+      window.__MINTER_STREAM_STATUS__ = "live";
+    }
   });
 
   await check("unlisten actually stops delivery", async () => {

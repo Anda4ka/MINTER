@@ -1166,6 +1166,7 @@ async function refreshStatus() {
 }
 
 function showPage(name) {
+  setMobileNav(false);
   document.querySelectorAll(".page").forEach((p) => p.classList.add("hidden"));
   const page = $("page-" + name);
   if (page) page.classList.remove("hidden");
@@ -1179,7 +1180,7 @@ function showPage(name) {
 async function navigate(name) {
   showPage(name);
   if (name === "copy-mint") await loadCopyMint();
-  if (name === "home") await refreshStatus();
+  if (name === "home") await Promise.all([refreshStatus(), refreshHomeNow()]);
   if (name === "wallets") {
     // Always land on the grid: coming back into a card you left days ago hides
     // the rest of the vault behind a screen you didn't ask for.
@@ -1256,6 +1257,42 @@ async function navigate(name) {
   }
 }
 
+let homeNowRequest = 0;
+
+async function refreshHomeNow() {
+  const request = ++homeNowRequest;
+  const [mint, copy, feed, scans, scanStatus] = await Promise.all([
+    "mint_snapshot", "copy_mint_status", "calendar_get_feed", "calendar_snapshot", "calendar_scan_status",
+  ].map((cmd) => invokeSafe(cmd, undefined, { quiet: true })));
+  if (request !== homeNowRequest) return;
+  $("home-now-mint").dataset.goto = mint?.running && mint.kind === "raw" ? "raw" : "tasks";
+  $("home-now-mint-value").textContent = mint?.running
+    ? [mint.slug, mint.phaseLabel || mint.stage].filter(Boolean).join(" · ")
+    : t("home.nowIdle");
+
+  const copyState = t(copy?.running ? "home.nowRunning" : "home.nowStopped");
+  const watched = t("home.nowWatched").replace("{count}", copy?.config?.watch?.length ?? 0);
+  $("home-now-copy-value").textContent = copy ? `${copyState} · ${watched}` : "—";
+
+  const next = (feed?.drops || []).filter((drop) => !calDropSoldOut(drop))
+    .map((drop) => ({ drop, at: calUpcomingStart(drop) }))
+    .filter(({ at }) => at > 0)
+    .sort((a, b) => a.at - b.at)[0];
+  $("home-now-drop-value").textContent = next
+    ? `${next.drop.name || next.drop.slug} · ${new Date(next.at * 1000).toLocaleString(getLang() === "ru" ? "ru" : undefined)}`
+    : "—";
+
+  const latest = (scans?.entries || []).reduce((last, entry) => !last || entry.scannedAt > last.scannedAt ? entry : last, null);
+  const verdict = latest?.cancelled ? t("home.nowScanCancelled") : latest?.error ? t("home.nowScanError")
+    : t("home.nowEligible").replace("{eligible}", latest?.eligibleWallets ?? 0).replace("{total}", latest?.wallets ?? 0);
+  $("home-now-wl-value").textContent = scanStatus?.lastError && scanStatus.lastFinishedAt >= (latest?.scannedAt ?? 0)
+    ? t("home.nowScanError") : latest ? `${latest.name || latest.slug} · ${verdict}` : "—";
+}
+
+function homeNowVisible() {
+  return !$("view-main").classList.contains("hidden") && !$("page-home").classList.contains("hidden");
+}
+
 function showMain() {
   hide($("view-unlock"));
   show($("view-main"));
@@ -1263,9 +1300,10 @@ function showMain() {
   setupMintSideListeners().catch(console.error);
   armMintAudioOnGesture();
   Promise.all([loadTasksFromDisk(), loadScatterTasksFromDisk(), loadRunsHistoryFromDisk()])
-    .then(() => navigate("home"))
-    // After the task list exists, so an adopted run can find its card.
-    .then(() => startMintRunWatch())
+    .then(() => {
+      startMintRunWatch();
+      return navigate("home");
+    })
     .then(() => maybeOnboard())
     .catch(console.error);
 }
@@ -1541,6 +1579,32 @@ $("copy-start").addEventListener("click", () => {
 $("copy-stop").addEventListener("click", () => copyMintAction("copy_mint_stop"));
 setInterval(refreshCopyMint, 3000);
 
+const mobileNav = window.matchMedia("(max-width: 900px)");
+function setMobileNav(open) {
+  const sidebar = $("main-sidebar");
+  const toggle = $("mobile-nav-toggle");
+  const wasOpen = sidebar.classList.contains("nav-open");
+  open = open && mobileNav.matches;
+  sidebar.classList.toggle("nav-open", open);
+  sidebar.inert = mobileNav.matches && !open;
+  toggle.setAttribute("aria-expanded", String(open));
+  $("nav-backdrop").hidden = !open;
+  if (open) (sidebar.querySelector(".nav-item.active") || sidebar.querySelector(".nav-item"))?.focus();
+  else if (wasOpen && mobileNav.matches) toggle.focus();
+}
+
+$("mobile-nav-toggle").addEventListener("click", (ev) => setMobileNav(ev.currentTarget.getAttribute("aria-expanded") !== "true"));
+$("mobile-nav-close").addEventListener("click", () => setMobileNav(false));
+$("nav-backdrop").addEventListener("click", () => setMobileNav(false));
+mobileNav.addEventListener("change", () => setMobileNav(false));
+document.addEventListener("keydown", (ev) => {
+  if (ev.key === "Escape" && $("main-sidebar").classList.contains("nav-open")) {
+    setMobileNav(false);
+  }
+});
+setMobileNav(false);
+setInterval(() => { if (homeNowVisible()) refreshHomeNow().catch(console.warn); }, 15000);
+
 document.querySelectorAll(".nav-item[data-page]").forEach((btn) => {
   btn.addEventListener("click", () => navigate(btn.dataset.page));
 });
@@ -1554,6 +1618,8 @@ armIdleLockListeners();
 $("lang-chip")?.addEventListener("click", () => {
   setLang(getLang() === "en" ? "ru" : "en");
   applyI18n();
+  paintStreamStatus();
+  if (homeNowVisible()) refreshHomeNow().catch(console.warn);
   const title = $("page-title");
   const active = document.querySelector(".nav-item.active");
   if (title && active?.dataset.page) {
@@ -4387,6 +4453,8 @@ let rawLastProbe = null;
 let rawProbeTimer = null;
 /** @type {Map<string, {status:string, tx?:string, error?:string}>} */
 let rawResultMap = new Map();
+let rawResultChain = null;
+let rawLocalRun = false;
 
 const RAW_RECENT_KEY = "rawRecentContracts";
 
@@ -4558,6 +4626,7 @@ function renderRawDropSelect(selectedId) {
 
 function clearRawResults() {
   rawResultMap = new Map();
+  rawResultChain = null;
   const wrap = $("raw-results-wrap");
   const body = $("raw-results-body");
   const sum = $("raw-results-summary");
@@ -4583,7 +4652,7 @@ function renderRawResults() {
     return;
   }
   wrap.classList.remove("hidden");
-  const chain = rawSelectedChain();
+  const chain = rawResultChain || rawSelectedChain();
   const rows = [...rawResultMap.entries()];
   let ok = 0,
     fail = 0,
@@ -5425,63 +5494,49 @@ function appendRawLog(line) {
   if (acc && !acc.open) acc.open = true;
 }
 
-let rawSniperUnlisten = null;
+function rawPhaseStyle(phase) {
+  if (phase === "wait") return "is-wait";
+  if (phase === "fire" || phase === "done") return "is-fire";
+  if (phase === "error") return "is-error";
+  return "is-run";
+}
 
-/**
- * Detach the raw-sniper `mint-event` subscriber.
- *
- * The handle used to be captured and never called, so after one raw-sniper run
- * this listener stayed attached for the process lifetime — every later Tasks
- * mint then also appended its events into `#raw-out` on a different page.
- */
-async function detachRawSniperEvents() {
-  const un = rawSniperUnlisten;
-  rawSniperUnlisten = null;
-  if (typeof un === "function") {
-    try {
-      await un();
-    } catch (_) {
-      /* already gone */
+function onRawMintEvent(ev) {
+  const e = ev.payload || {};
+  if (e.phase && e.phaseLabel) {
+    appendRawLog(`[${e.phase}] ${e.phaseLabel}`);
+    setRawStatus(e.phaseLabel, rawPhaseStyle(e.phase));
+  }
+  if (e.message) {
+    appendRawLog(e.message);
+    const m = String(e.message);
+    if (m.startsWith("poll:") || m.includes("OPEN") || m.includes("Fan-out")) {
+      setRawStatus(m.length > 120 ? m.slice(0, 120) + "…" : m, "is-wait");
     }
+  }
+  if (e.address) {
+    appendRawLog(
+      `  ${e.status || ""} ${e.address} ${e.detail || ""} ${e.txHash || ""} ${e.error || ""}`.trim()
+    );
+    const patch = {};
+    if (e.status) patch.status = e.status;
+    if (e.txHash) patch.tx = e.txHash;
+    if (e.error) patch.error = e.error;
+    upsertRawResult(e.address, patch);
   }
 }
 
-async function attachRawSniperEvents() {
-  if (rawSniperUnlisten) return;
-  try {
-    const { listen } = window.__TAURI__.event;
-    rawSniperUnlisten = await listen("mint-event", (ev) => {
-      const e = ev?.payload || {};
-      if (e.phase && e.phaseLabel) {
-        appendRawLog(`[${e.phase}] ${e.phaseLabel}`);
-        const ph = String(e.phase).toLowerCase();
-        if (ph === "wait") setRawStatus(e.phaseLabel, "is-wait");
-        else if (ph === "fire") setRawStatus(e.phaseLabel, "is-fire");
-        else if (ph === "done") setRawStatus(e.phaseLabel, "is-fire");
-        else if (ph === "error") setRawStatus(e.phaseLabel, "is-error");
-        else setRawStatus(e.phaseLabel, "is-run");
-      }
-      if (e.message) {
-        appendRawLog(e.message);
-        const m = String(e.message);
-        if (m.startsWith("poll:") || m.includes("OPEN") || m.includes("Fan-out")) {
-          setRawStatus(m.length > 120 ? m.slice(0, 120) + "…" : m, "is-wait");
-        }
-      }
-      if (e.address) {
-        appendRawLog(
-          `  ${e.status || ""} ${e.address} ${e.detail || ""} ${e.txHash || ""} ${e.error || ""}`.trim()
-        );
-        upsertRawResult(e.address, {
-          status: e.status || "…",
-          tx: e.txHash || null,
-          error: e.error || null,
-        });
-      }
-    });
-  } catch (_) {
-    /* non-tauri */
-  }
+function startLocalRawRun(chain) {
+  localMintVersion++;
+  localMintRunId = null;
+  rawLocalRun = true;
+  rawResultChain = chain;
+}
+
+function finishLocalRawRun() {
+  localMintVersion++;
+  rawLocalRun = false;
+  if (localMintRunId != null) renderedMintRunId = localMintRunId;
 }
 
 /** ETH decimal string → wei (BigInt). Throws on malformed input. */
@@ -5628,6 +5683,10 @@ async function runRawMintOnce() {
     "is-run"
   );
   appendRawLog(dry ? "Dry-run once…" : "LIVE once…");
+  await setupMintListener();
+  if (!rawAutoRunIsCurrent(applied)) return;
+  seedRawResultsFromWallets(wallets);
+  startLocalRawRun(chain);
   try {
     const rows = await invoke("raw_mint", {
       input: {
@@ -5648,10 +5707,13 @@ async function runRawMintOnce() {
       },
     });
     appendRawLog(formatSweepRows(rows));
+    applySweepRowsToResults(rows);
     setRawStatus("Done (once)", "is-fire");
   } catch (e) {
     appendRawLog(String(e));
     setRawStatus(String(e), "is-error");
+  } finally {
+    finishLocalRawRun();
   }
 }
 
@@ -5666,9 +5728,6 @@ $("btn-raw-sniper")?.addEventListener("click", async () => {
   try {
     await runRawSniperOnce();
   } finally {
-    // Release the mint-event subscription with the run, so a later Tasks mint
-    // does not also stream into the Raw page.
-    await detachRawSniperEvents();
     btn.disabled = false;
     if ($("btn-raw-mint")) $("btn-raw-mint").disabled = false;
     if ($("btn-raw-stop")) $("btn-raw-stop").disabled = true;
@@ -5781,7 +5840,7 @@ async function runRawSniperOnce() {
     return;
   }
 
-  await attachRawSniperEvents();
+  await setupMintListener();
   if (!rawAutoRunIsCurrent(applied)) return;
   seedRawResultsFromWallets(wallets);
   setRawStatus(
@@ -5830,6 +5889,7 @@ async function runRawSniperOnce() {
     feeRefreshAtFire = "always";
   }
 
+  startLocalRawRun(chain);
   try {
     const rows = await invoke("raw_sniper", {
       input: {
@@ -5863,6 +5923,8 @@ async function runRawSniperOnce() {
   } catch (e) {
     appendRawLog("\nERROR: " + String(e));
     setRawStatus(String(e), "is-error");
+  } finally {
+    finishLocalRawRun();
   }
 }
 
@@ -8510,120 +8572,216 @@ $("mc-close")?.addEventListener("click", () => {
   closeMissionControl();
 });
 
-let mintUnlisten = null;
+let mintListener = null;
+let recoveredRun = null;
+let adoptedRun = null;
+let mintRunWatchTimer = null;
+let mintWatchPending = false;
+let mintWatchAgain = false;
+let mintRecoveryNeeded = true;
+let pendingMintFrames = null;
+let localMintVersion = 0;
+let localMintRunId = null;
+let renderedMintRunId = null;
 
-async function setupMintListener() {
-  try {
-    const { listen } = window.__TAURI__.event;
-    if (mintUnlisten) {
-      mintUnlisten();
-      mintUnlisten = null;
+function setupMintListener() {
+  mintListener ||= window.__TAURI__.event.listen("mint-event", (ev) => {
+    if (pendingMintFrames) {
+      pendingMintFrames.push(ev);
+      if (pendingMintFrames.length > 512) pendingMintFrames.shift();
+    } else {
+      renderTrackedMintEvent(ev);
     }
-    mintUnlisten = await listen("mint-event", onMintEvent);
-  } catch (e) {
+  }).catch((e) => {
+    mintListener = null;
     console.warn("mint listen failed", e);
-  }
+  });
+  return mintListener;
 }
 
-// ————————————————————————————————— adopting a run this page did not start ——
-// A browser client can outlive a run: reload the page mid-mint and the fresh
-// `app.js` knows nothing about it, so the task card reads "ready", Start is
-// offered for a mint already going, and there is no Stop. The server does know —
-// `mint_status` returns the live run and which task card owns it — so ask, and
-// take the run over.
+function renderTrackedMintEvent(ev) {
+  const { runId, kind, revision } = ev.payload || {};
+  if (!Number.isSafeInteger(runId) || runId <= (renderedMintRunId || 0) || runId < (recoveredRun?.runId || 0)) return;
+  if (runId === recoveredRun?.runId && (!recoveredRun.running || revision <= recoveredRun.revision)) return;
+  const local = kind === "raw" ? rawLocalRun : activeTaskId && !adoptedRun;
+  if (local) localMintRunId = runId;
+  if (!local && runId !== adoptedRun?.runId) return;
+  if (kind === "raw") onRawMintEvent(ev);
+  else onMintEvent(ev);
+}
 
-/** True while this page is attached to a run it did not start itself. */
-let adoptedRun = false;
-let mintRunWatchTimer = null;
-
-async function adoptRunningMint(st) {
-  const task = st.taskId ? findAnyTask( st.taskId) : null;
-  const label = task?.name || st.taskName || st.slug || "mint";
-  adoptedRun = true;
+function adoptRunningMint(snap) {
+  const task = snap.taskId ? findAnyTask(snap.taskId) : null;
+  adoptedRun = snap;
   mintStopping = false;
-  // Rows resume from here; what the run reported before this page loaded is not
-  // replayed, and the operator should know that rather than read a short table
-  // as a short run.
-  await setupMintListener();
+  if (snap.kind === "raw") {
+    $("btn-raw-mint").disabled = true;
+    $("btn-raw-sniper").disabled = true;
+    $("btn-raw-stop").disabled = !snap.cancellable;
+    setRawNavLive(true);
+    return;
+  }
   if (task) {
     activeTaskId = task.id;
     task.status = "running";
     task.updatedAt = nowMs();
-    schedulePersistTasks();
+    persistFor(task);
   }
   setMintUiRunning(true);
-  setMintPhaseBanner(
-    "prep",
-    `Reattached to «${label}» — started before this page loaded`
-  );
-  appendMintLog(
-    `Reattached to a mint already running on the server: «${label}». ` +
-      `Rows from before this page loaded are not shown; the full trail is in the run's log file.`
-  );
-  if (!task) {
-    appendMintLog(
-      st.taskId
-        ? "The task card for this run is gone, so only Stop is available."
-        : "This run has no task card behind it (raw mint), so only Stop is available."
-    );
-  }
-  renderTaskList();
 }
 
-/** The adopted run ended somewhere this page cannot see the result of. */
-function releaseAdoptedRun() {
-  adoptedRun = false;
-  mintStopping = false;
-  if (activeTaskId) {
-    const tk = findAnyTask( activeTaskId);
-    if (tk && tk.status === "running") {
-      tk.status = "ready";
-      tk.updatedAt = nowMs();
-    }
-    activeTaskId = null;
+function releaseAdoptedRun(snap) {
+  const run = adoptedRun;
+  adoptedRun = null;
+  if (run.kind === "raw") {
+    $("btn-raw-mint").disabled = false;
+    $("btn-raw-sniper").disabled = false;
+    $("btn-raw-stop").disabled = true;
+    setRawNavLive(false);
+    return;
   }
+  mintStopping = false;
+  const task = findAnyTask(activeTaskId);
+  if (task) {
+    task.status = snap?.summary ? "done" : snap?.error && !/cancel/i.test(snap.error) ? "error" : "ready";
+    task.updatedAt = nowMs();
+    persistFor(task);
+  }
+  activeTaskId = null;
   reconcileTaskRunState();
   setMintUiRunning(false);
-  schedulePersistTasks();
-  setMintPhaseBanner("idle", "The reattached mint finished");
-  // The summary is returned to whichever request started the run, so this page
-  // never receives one — say where the outcome actually is.
-  appendMintLog(
-    "The reattached mint finished. Its summary went to the page that started it; " +
-      "results are in the run's export files."
-  );
-  renderTaskList();
 }
 
-async function mintRunWatch() {
-  let st = null;
+function renderMintSnapshot(snap, local) {
+  const rows = Object.values(snap.wallets || {});
+  const label = snap.phaseLabel || snap.message || snap.taskName || snap.slug;
+  if (snap.kind === "raw") {
+    clearRawResults();
+    rawResultChain = snap.chain || null;
+    applySweepRowsToResults(snap.summary || rows);
+    $("raw-out").textContent = "";
+    for (const entry of snap.logs || []) {
+      if (entry.phaseLabel) appendRawLog(`[${entry.phase}] ${entry.phaseLabel}`);
+      if (entry.message) appendRawLog(entry.message);
+    }
+    if (snap.error) appendRawLog(snap.error);
+    setRawStatus(snap.error || (!snap.running ? t("mint.recoveryDone") : label), snap.error ? "is-error" : rawPhaseStyle(snap.stage));
+    return;
+  }
+  mintRows.clear();
+  mintRowOrder = [];
+  mintViewOrder = [];
+  if (recoveredRun?.runId !== snap.runId) mintFilter = "all";
+  clearMintLog();
+  mintLogHidden = 0;
+  updateMintLogHiddenNote();
+  $("mint-summary").textContent = snap.error || "";
+  setMintPhaseBanner(snap.stage, !snap.running && snap.summary ? t("mint.recoveryDone") : label);
+  for (const entry of snap.logs || []) {
+    if (entry.message || entry.phaseLabel) appendMintLog(entry.message || entry.phaseLabel, { verbose: entry.verbose });
+  }
+  for (const w of rows) {
+    const row = ensureMintRow(w.address);
+    row.status = w.status || row.status;
+    row.detail = w.detail || "";
+    row.error = w.error || "";
+    row.tx = w.txHash || "";
+  }
+  if (snap.summary) applyMintSummary(snap.summary, snap.taskId, !local);
+  else updateTaskGroupStats(0, 0, rows.length, snap.taskName || snap.slug);
+  scheduleMintTableRender();
+  scheduleMcStats();
+}
+
+async function mintRunWatch(force = false) {
+  if (force) mintRecoveryNeeded = true;
+  if ($("view-main").classList.contains("hidden")) return;
+  if (mintWatchPending) {
+    if (force) mintWatchAgain = true;
+    return;
+  }
+  mintWatchPending = true;
+  const recover = mintRecoveryNeeded;
+  mintRecoveryNeeded = false;
+  const version = localMintVersion;
   try {
-    st = await invoke("mint_status");
-  } catch (_) {
-    return; // locked, unreachable, mid-restart — say nothing
+    await setupMintListener();
+    const st = await invokeSafe("mint_status", undefined, { quiet: true });
+    if (!st) {
+      mintRecoveryNeeded ||= recover;
+      return;
+    }
+    const running = st.running && (st.kind === "mint" || st.kind === "raw");
+    const changed = running ? st.runId !== recoveredRun?.runId : recoveredRun?.running;
+    if (!recover && !changed && !(running && window.__MINTER_STREAM_STATUS__ === "stale")) return;
+    pendingMintFrames = [];
+    const snap = await invokeSafe("mint_snapshot", undefined, { quiet: true, fallback: undefined });
+    if (version !== localMintVersion) {
+      mintRecoveryNeeded ||= recover;
+      return;
+    }
+    if (snap === undefined || (running && !snap)) {
+      mintRecoveryNeeded = true;
+      return;
+    }
+    if ($("view-main").classList.contains("hidden")) {
+      mintRecoveryNeeded = true;
+      return;
+    }
+    if (!snap) {
+      if (adoptedRun) releaseAdoptedRun(null);
+      recoveredRun = null;
+      renderedMintRunId = null;
+      return;
+    }
+    if (recoveredRun && snap.runId <= recoveredRun.runId && snap.startedAt > recoveredRun.startedAt) {
+      if (adoptedRun) releaseAdoptedRun(null);
+      recoveredRun = null;
+      renderedMintRunId = null;
+    }
+    if (adoptedRun && (adoptedRun.runId !== snap.runId || !snap.running)) {
+      releaseAdoptedRun(adoptedRun.runId === snap.runId ? snap : null);
+    }
+    const local = snap.kind === "raw" ? rawLocalRun : activeTaskId && !adoptedRun;
+    if (local && !snap.running && snap.runId !== localMintRunId) return;
+    if (local && snap.running) localMintRunId = snap.runId;
+    if (snap.running && !local && !adoptedRun) adoptRunningMint(snap);
+    if (snap.runId !== renderedMintRunId) {
+      renderMintSnapshot(snap, local);
+      if (!snap.running && !local) renderedMintRunId = snap.runId;
+    }
+    recoveredRun = snap;
+  } finally {
+    const frames = pendingMintFrames;
+    pendingMintFrames = null;
+    frames?.forEach(renderTrackedMintEvent);
+    mintWatchPending = false;
+    if (mintWatchAgain) {
+      mintWatchAgain = false;
+      mintRunWatch().catch(console.warn);
+    }
   }
-  const running = !!(st && st.running);
-  if (running && st.kind === "buy") {
-    // An OS BUY holds the money-path slot for the seconds its broadcast
-    // needs. It is not a mint: nothing to adopt, no rows to resume — and
-    // the buy UI already shows the SENDING state for it.
-    return;
-  }
-  if (running && !activeTaskId && !adoptedRun) {
-    await adoptRunningMint(st);
-    return;
-  }
-  if (!running && adoptedRun) releaseAdoptedRun();
 }
 
 function startMintRunWatch() {
+  mintRunWatch(true).catch(console.warn);
   if (mintRunWatchTimer) return;
-  // Once immediately — a reconnecting operator should not wait out an interval
-  // to get their Stop back — then keep watching, because a run can also be
-  // started from another browser.
-  mintRunWatch().catch(console.warn);
   mintRunWatchTimer = setInterval(() => mintRunWatch().catch(console.warn), 5000);
 }
+
+function paintStreamStatus(status = window.__MINTER_STREAM_STATUS__ || "stale") {
+  const pill = $("stream-status");
+  if (!pill) return;
+  pill.dataset.status = status;
+  pill.textContent = t("stream." + status);
+}
+
+window.addEventListener("minter-stream-status", ({ detail }) => {
+  paintStreamStatus(detail.status);
+  if (detail.status === "live" && mintRunWatchTimer) mintRunWatch(true).catch(console.warn);
+  if (detail.status === "live" && homeNowVisible()) refreshHomeNow().catch(console.warn);
+});
+paintStreamStatus();
 
 function updateTaskGroupStats(ok, fail, total, label) {
   const elT = $("task-stat-total");
@@ -8636,14 +8794,14 @@ function updateTaskGroupStats(ok, fail, total, label) {
   if (name && label) name.textContent = label;
 }
 
-function applyMintSummary(summary) {
+function applyMintSummary(summary, taskId = activeTaskId, remember = true) {
   lastMintSummary = summary;
   lastMintChain = summary.chain || lastMintChain;
-  const owner = findAnyTask( activeTaskId);
+  const owner = findAnyTask(taskId);
   if (owner) {
     if (summary.nftContract) owner.lastNftContract = summary.nftContract;
     if (summary.chain) owner.lastMintChain = summary.chain;
-    schedulePersistTasks();
+    persistFor(owner);
   }
   if (summary.wallets) {
     for (const w of summary.wallets) {
@@ -8665,21 +8823,23 @@ function applyMintSummary(summary) {
     runStats.innerHTML = `<span class="ok">${ok} ok</span> · <span class="fail">${fail} fail</span>`;
   }
   if (summary.exportJson) appendMintLog("Exported: " + summary.exportJson);
-  mintRunHistory.unshift({
-    at: new Date().toISOString(),
-    slug: summary.slug,
-    phase: summary.phase,
-    chain: summary.chain,
-    confirmed: ok,
-    failed: fail,
-    elapsedMs: summary.elapsedMs,
-    dryRun: summary.dryRun,
-    exportJson: summary.exportJson,
-    exportCsv: summary.exportCsv,
-  });
-  if (mintRunHistory.length > 100) mintRunHistory.length = 100;
-  scheduleSaveRunsHistory();
-  renderNftsPage();
+  if (remember && !(summary.exportJson && mintRunHistory.some((run) => run.exportJson === summary.exportJson))) {
+    mintRunHistory.unshift({
+      at: new Date().toISOString(),
+      slug: summary.slug,
+      phase: summary.phase,
+      chain: summary.chain,
+      confirmed: ok,
+      failed: fail,
+      elapsedMs: summary.elapsedMs,
+      dryRun: summary.dryRun,
+      exportJson: summary.exportJson,
+      exportCsv: summary.exportCsv,
+    });
+    if (mintRunHistory.length > 100) mintRunHistory.length = 100;
+    scheduleSaveRunsHistory();
+    renderNftsPage();
+  }
   const home = $("home-last-mint");
   if (home) {
     home.dataset.hasRun = "1";
@@ -9191,6 +9351,8 @@ async function startMintTaskInner(taskId, opts = {}) {
     }
   }
 
+  localMintVersion++;
+  localMintRunId = null;
   activeTaskId = task.id;
   task.status = "running";
   task.updatedAt = nowMs();
@@ -9304,6 +9466,8 @@ async function startMintTaskInner(taskId, opts = {}) {
     }
   } finally {
     // Always unlock task card (Delete/Edit/Start) even if status path was odd
+    localMintVersion++;
+    if (localMintRunId != null) renderedMintRunId = localMintRunId;
     if (task && task.status === "running") {
       task.status = "ready";
       task.updatedAt = nowMs();
