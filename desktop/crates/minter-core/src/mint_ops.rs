@@ -103,6 +103,7 @@ pub fn explorer_tx_url(chain: &str, tx_hash: &str) -> String {
         "robinhood" | "robinhood_chain" | "robinhood-chain" | "4663" => {
             "https://robinhoodchain.blockscout.com/tx/"
         }
+        "ink" | "ink_chain" | "ink-chain" | "57073" => "https://explorer.inkonchain.com/tx/",
         _ => "https://etherscan.io/tx/",
     };
     format!("{base}{h}")

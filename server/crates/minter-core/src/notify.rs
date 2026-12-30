@@ -77,6 +77,7 @@ pub fn explorer_tx_url(chain_id: u64, tx_hash: &str) -> Option<String> {
         42161 => "https://arbiscan.io/tx/",
         10 => "https://optimistic.etherscan.io/tx/",
         7777777 => "https://explorer.zora.energy/tx/",
+        57073 => "https://explorer.inkonchain.com/tx/",
         _ => return None,
     };
     Some(format!("{base}{tx_hash}"))

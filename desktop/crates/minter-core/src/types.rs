@@ -36,6 +36,9 @@ pub fn chain_id_map() -> HashMap<&'static str, u64> {
     m.insert("robinhood", 4663);
     m.insert("robinhood_chain", 4663);
     m.insert("robinhood-chain", 4663);
+    m.insert("ink", 57073);
+    m.insert("ink_chain", 57073);
+    m.insert("ink-chain", 57073);
     m
 }
 
@@ -56,6 +59,7 @@ pub enum ChainId {
     Monad = 143,
     MegaEth = 4326,
     Robinhood = 4663,
+    Ink = 57073,
 }
 
 impl ChainId {
@@ -76,6 +80,7 @@ impl ChainId {
             143 => Some(Self::Monad),
             4326 => Some(Self::MegaEth),
             4663 => Some(Self::Robinhood),
+            57073 => Some(Self::Ink),
             _ => None,
         }
     }
@@ -101,6 +106,7 @@ impl ChainId {
             Self::Monad => "monad",
             Self::MegaEth => "megaeth",
             Self::Robinhood => "robinhood",
+            Self::Ink => "ink",
         }
     }
 
@@ -121,6 +127,7 @@ impl ChainId {
             Self::Monad,
             Self::MegaEth,
             Self::Robinhood,
+            Self::Ink,
         ]
     }
 }
@@ -164,6 +171,17 @@ mod chain_id_tests {
         assert_eq!(chain_id_map().get("robinhood"), Some(&4663));
         assert_eq!(chain_id_map().get("robinhood_chain"), Some(&4663));
         assert!(ChainId::all().contains(&ChainId::Robinhood));
+    }
+
+    #[test]
+    fn ink_chain() {
+        assert_eq!(ChainId::from_id(57073), Some(ChainId::Ink));
+        assert_eq!(ChainId::Ink.id(), 57073);
+        assert_eq!(ChainId::Ink.name(), "ink");
+        assert_eq!(chain_id_map().get("ink"), Some(&57073));
+        assert_eq!(chain_id_map().get("ink_chain"), Some(&57073));
+        assert_eq!(chain_id_map().get("ink-chain"), Some(&57073));
+        assert!(ChainId::all().contains(&ChainId::Ink));
     }
 }
 

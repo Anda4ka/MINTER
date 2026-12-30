@@ -4449,6 +4449,20 @@ mod rpc_collect_tests {
         let rh = collect_rpc_urls_for_chain(&env, Some("robinhood"), &[]);
         assert!(rh.iter().any(|u| u.contains("rpc.mainnet.chain.robinhood.com")));
         assert!(rh.iter().any(|u| u.contains("robinhood-rpc.publicnode.com")));
+        for alias in ["ink", "ink_chain", "ink-chain"] {
+            let ink = collect_rpc_urls_for_chain(&env, Some(alias), &[]);
+            for host in [
+                "ink-rpc.publicnode.com",
+                "rpc-qnd.inkonchain.com",
+                "rpc-ten.inkonchain.com",
+                "rpc-gel.inkonchain.com",
+                "ink.api.pocket.network",
+                "ink.drpc.org",
+                "57073.rpc.thirdweb.com",
+            ] {
+                assert!(ink.iter().any(|u| u.contains(host)), "{alias}: missing {host}");
+            }
+        }
     }
 
     #[test]
@@ -4939,10 +4953,14 @@ pub fn public_rpc_fallback(chain: &str) -> Vec<&'static str> {
             "https://rpc.ankr.com/optimism",
         ],
         "megaeth" | "mega_eth" => vec!["https://mainnet.megaeth.com/rpc"],
-        "ink" => vec![
-            "https://rpc.inkonchain.com",
+        "ink" | "ink_chain" | "ink-chain" => vec![
+            "https://ink-rpc.publicnode.com",
+            "https://rpc-qnd.inkonchain.com",
+            "https://rpc-ten.inkonchain.com",
+            "https://rpc-gel.inkonchain.com",
+            "https://ink.api.pocket.network",
             "https://ink.drpc.org",
-            "https://ink.rpc.thirdweb.com",
+            "https://57073.rpc.thirdweb.com",
         ],
         "hyperevm" | "hyper_evm" => vec!["https://rpc.hyperliquid.xyz/evm"],
         "monad" => vec!["https://rpc.monad.xyz", "https://rpc1.monad.xyz"],

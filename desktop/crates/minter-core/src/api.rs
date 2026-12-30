@@ -1644,6 +1644,7 @@ fn chain_id_label(id: u64) -> String {
         143 => "Monad".into(),
         4326 => "MegaETH".into(),
         4663 => "Robinhood Chain".into(),
+        57073 => "Ink".into(),
         0 => "Not selected".into(),
         other => format!("chainId {other}"),
     }
@@ -1764,6 +1765,7 @@ fn provider_chain_slugs(
             (Some("robinhood-mainnet"), None, None)
         }
         "shape" => (None, None, None),
+        "ink" | "ink_chain" | "ink-chain" => (Some("ink-mainnet"), None, None),
         _ => (None, None, None),
     }
 }
@@ -1776,6 +1778,15 @@ fn public_rpc_fallback(chain: &str) -> Vec<&'static str> {
         "robinhood" | "robinhood_chain" | "robinhood-chain" => {
             vec!["https://rpc.mainnet.chain.robinhood.com"]
         }
+        "ink" | "ink_chain" | "ink-chain" => vec![
+            "https://ink-rpc.publicnode.com",
+            "https://rpc-qnd.inkonchain.com",
+            "https://rpc-ten.inkonchain.com",
+            "https://rpc-gel.inkonchain.com",
+            "https://ink.api.pocket.network",
+            "https://ink.drpc.org",
+            "https://57073.rpc.thirdweb.com",
+        ],
         "shape" => vec!["https://mainnet.shape.network"],
         "zora" => vec!["https://rpc.zora.energy"],
         "apechain" | "ape_chain" => vec!["https://rpc.apechain.com/http"],

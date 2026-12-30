@@ -541,7 +541,7 @@ pub fn fmt_eth(wei: U256) -> String {
 }
 
 async fn sweep_eth_l1_fee_reserve(rpc: &RpcClient, chain_id: u64) -> Result<U256> {
-    if !matches!(chain_id, 10 | 8453 | 81457 | 7777777 | 360) {
+    if !matches!(chain_id, 10 | 8453 | 81457 | 7777777 | 360 | 57073) {
         return Ok(U256::ZERO);
     }
 

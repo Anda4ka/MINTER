@@ -205,6 +205,7 @@ fn explorer_api_for_chain(chain: Option<&str>) -> Option<&'static str> {
         Some("zora") => Some("https://explorer.zora.energy"),
         Some("blast") => Some("https://blast.blockscout.com"),
         Some("shape") => Some("https://shapescan.xyz"),
+        Some("ink" | "ink_chain" | "ink-chain") => Some("https://explorer.inkonchain.com"),
         Some("arc" | "arc_chain" | "arc-chain") => Some("https://explorer.arc.io"),
         _ => None,
     }

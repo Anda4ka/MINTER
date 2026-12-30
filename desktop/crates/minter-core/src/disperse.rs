@@ -394,6 +394,7 @@ fn chain_needs_elevated_transfer_gas(chain_id: u64) -> bool {
         360 |          // Shape
         4326 |         // MegaETH
         4663 |         // Robinhood Chain
+        57073 |        // Ink
         143 // Monad (EVM L1 but still safer elevated floor)
     )
 }
